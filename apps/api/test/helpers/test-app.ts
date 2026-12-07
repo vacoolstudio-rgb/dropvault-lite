@@ -3,6 +3,7 @@ import { FakeClock } from '../../src/shared/clock/fake.clock.js';
 import { ConfigService } from '../../src/shared/config/config.service.js';
 import { createPrismaClient, type PrismaClient } from '../../src/shared/db/prisma.client.js';
 import type { App } from '../../src/shared/http/app.types.js';
+import { RandomIdGenerator } from '../../src/shared/ids/random-id.generator.js';
 
 import { testEnv } from './test-env.js';
 
@@ -26,7 +27,13 @@ export async function createTestContext(
   const config = loadTestConfig();
   const clock = new FakeClock(start);
   const prisma = createPrismaClient(config);
-  const modules = await AppModule.build({ config, clock, prisma, startSweeper: false });
+  const modules = await AppModule.build({
+    config,
+    clock,
+    ids: new RandomIdGenerator(),
+    prisma,
+    startSweeper: false,
+  });
   await modules.app.ready();
   return { app: modules.app, modules, clock, prisma, config };
 }

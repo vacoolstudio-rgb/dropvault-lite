@@ -57,9 +57,9 @@ const pick = <T>(values: readonly T[], index: number): T => {
   return value;
 };
 
-// Idempotent: a database that already has games is left untouched.
+// Idempotent: a database that already holds the seed's games is left untouched.
 export async function runSeed(prisma: PrismaClient, clock: Clock): Promise<SeedSummary> {
-  const existingGames = await prisma.game.count();
+  const existingGames = await prisma.game.count({ where: { name: { in: [...GAMES] } } });
   if (existingGames > 0) return { skipped: true, players: 0, games: 0, offers: 0 };
 
   const now = clock.now();

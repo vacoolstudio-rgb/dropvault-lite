@@ -16,6 +16,7 @@ import {
 } from './modules/inventory/inventory.module.js';
 import type { ConfigService } from './shared/config/config.service.js';
 import type { Clock } from './shared/core/clock.interface.js';
+import type { IdGenerator } from './shared/core/id-generator.interface.js';
 import type { PrismaClient } from './shared/db/prisma.client.js';
 import type { App } from './shared/http/app.types.js';
 import { registerErrorHandling } from './shared/http/error-handler.js';
@@ -26,6 +27,7 @@ export const SERVER_TIME_HEADER = 'x-server-time';
 export interface AppOptions {
   readonly config: ConfigService;
   readonly clock: Clock;
+  readonly ids: IdGenerator;
   readonly prisma: PrismaClient;
   // The expiry sweeper runs in the process only; tests drive releaseExpired by hand.
   readonly startSweeper: boolean;
@@ -33,7 +35,7 @@ export interface AppOptions {
 
 // Composition root: builds Fastify, creates the modules and registers them in a fixed order.
 export class AppModule {
-  static async build({ config, clock, prisma, startSweeper }: AppOptions): Promise<AppModule> {
+  static async build({ config, clock, ids, prisma, startSweeper }: AppOptions): Promise<AppModule> {
     const app = fastify({
       logger: { level: config.get('LOG_LEVEL') },
     }).withTypeProvider<ZodTypeProvider>();
@@ -54,13 +56,26 @@ export class AppModule {
     }));
 
     // Order matters: identity goes first because it owns the session guards that every other
-    // module receives as a dependency; inventory needs only identity; checkout converts and releases
-    // reservations through SQL on inventory's tables, so it comes after inventory and never the
-    // other way round. Catalog only reads over the same tables (plus admin creates), so it goes last.
+    // module receives as a dependency; inventory needs only identity and exports the fulfilment
+    // port; checkout receives that port, so it comes after inventory and never the other way
+    // round. Catalog only reads over the same tables (plus admin creates), so it goes last.
     const identity = createIdentityModule({ prisma });
-    const inventory = createInventoryModule({ prisma, clock, config, guards: identity.guards });
-    const checkout = createCheckoutModule({ prisma, clock, config, guards: identity.guards });
-    const catalog = createCatalogModule({ prisma, clock, guards: identity.guards });
+    const inventory = createInventoryModule({
+      prisma,
+      clock,
+      ids,
+      config,
+      guards: identity.guards,
+    });
+    const checkout = createCheckoutModule({
+      prisma,
+      clock,
+      ids,
+      config,
+      guards: identity.guards,
+      fulfilmentFor: inventory.fulfilmentFor,
+    });
+    const catalog = createCatalogModule({ prisma, clock, ids, guards: identity.guards });
     for (const module of [identity, inventory, checkout, catalog]) {
       for (const controller of module.controllers) controller.register(app);
     }

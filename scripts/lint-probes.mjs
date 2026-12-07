@@ -1,5 +1,6 @@
 // Proves the architecture boundaries are enforced.
-// Every `*.probe.ts` must be rejected by boundaries/dependencies; every `*.allowed.probe.ts`
+// Every `*.probe.ts` must be rejected by a boundaries rule (dependencies, external) or the
+// node:crypto import restriction; every `*.allowed.probe.ts`
 // (targets and positive controls) must lint clean. Exits non-zero otherwise.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -16,8 +17,9 @@ if (run.stdout.trim() === '') {
   process.exit(1);
 }
 
-const RULE = 'boundaries/dependencies';
-const MIN_PROBES = 7;
+const RULES = new Set(['boundaries/dependencies', 'boundaries/external', 'no-restricted-imports']);
+const RULE = [...RULES].join(' | ');
+const MIN_PROBES = 11;
 const results = JSON.parse(run.stdout);
 let failures = 0;
 let rejected = 0;
@@ -25,8 +27,8 @@ let rejected = 0;
 for (const file of results) {
   const relativePath = path.relative(process.cwd(), file.filePath);
   const mustPass = relativePath.endsWith('.allowed.probe.ts');
-  const boundaryErrors = file.messages.filter((message) => message.ruleId === RULE);
-  const otherErrors = file.messages.filter((message) => message.ruleId !== RULE);
+  const boundaryErrors = file.messages.filter((message) => RULES.has(message.ruleId));
+  const otherErrors = file.messages.filter((message) => !RULES.has(message.ruleId));
 
   if (mustPass) {
     if (file.messages.length === 0) {

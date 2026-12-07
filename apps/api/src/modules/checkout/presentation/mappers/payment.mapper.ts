@@ -1,8 +1,8 @@
 import type { PaymentView } from '@dropvault/contracts';
 
-import type { Payment } from '../../domain/index.js';
+import type { Order, Payment } from '../../domain/index.js';
 
-export const toPaymentView = (payment: Payment): PaymentView => ({
+export const toPaymentView = (payment: Payment, order: Order | null): PaymentView => ({
   id: payment.id,
   reservationId: payment.reservationId,
   offerId: payment.offerId,
@@ -10,6 +10,6 @@ export const toPaymentView = (payment: Payment): PaymentView => ({
   amountMinor: payment.amountMinor,
   currency: payment.currency,
   status: payment.status,
-  ...(payment.orderId !== null && { orderId: payment.orderId }),
+  ...(order !== null && { orderId: order.id }),
   createdAt: payment.createdAt.toISOString(),
 });

@@ -1,8 +1,9 @@
 export type {
-  ReservationRepositoryFactory,
-  Tx,
-  UnitOfWork,
-} from './interfaces/unit-of-work.interface.js';
+  InspectedReservation,
+  ReleaseReason,
+  ReservationFulfilment,
+} from './interfaces/reservation-fulfilment.interface.js';
+export type { InventoryTx, UnitOfWork } from './interfaces/unit-of-work.interface.js';
 export {
   ReservationService,
   type ReservationServiceDependencies,

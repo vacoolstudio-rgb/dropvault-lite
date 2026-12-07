@@ -138,3 +138,54 @@ more boundaries probe (presentation/mappers → infrastructure)._
 4 мапперы превращают сущность в response DTO, контроллер не собирает ответ руками; сервисы возвращают Result, контроллер только переводит его в статус через одну функцию в shared
 5 CLAUDE.md §3 переписать под это дерево целиком, пробы boundaries дополнить одной на presentation/mappers → infrastructure (должна упасть). всё это входит в коммит 3 вместе с первым модулем, отдельного коммита не нужно
 ```
+
+## 5 — Quality commit 6, then SPA commits 7–9 (2026-12-07, logged in commit 6)
+
+_Gloss: one refactor(api) commit in a 25-minute box — checkout orchestration moves from the
+repository into application services with `Payment`/`Order` entities, inventory publishes a
+`ReservationFulfilment` port, typed units of work hand out repositories instead of a Db, the
+double-click payment bug is fixed with a test, `boundaries/external` keeps fastify/prisma/pg/
+node:crypto out of domain and application with two probes, an `IdGenerator` port, fetch timeout,
+catalog total on an empty page, compose restart/healthchecks, two known limitations recorded.
+Then the SPA without pauses: structure of apps/web, rules (RTK Query only, server clock, URL state,
+tag invalidation), commit 7 shell + login + catalog, commit 8 offer/reservation/pay/payment/purchases
+with QR, commit 9 admin page in a 15-minute box; vitest unit tests for pure logic only; gate and
+auto-commit after each; this prompt logged in commit 6; final report with content and actual time
+per commit._
+
+```text
+посмотрел коммиты 2–5, бэкенд закрыт раньше боксов, ядро верное. запас времени тратим на один коммит качества, потом без паузы фронт.
+
+коммит 6, бокс 25 минут, refactor(api) без изменения поведения, кроме пункта 4:
+
+1 логика checkout уходит из репозитория в application. WebhookService сам оркеструет транзакцию: payments.lockById → inbox.record → эффекты → inbox.setOutcome; PaymentService — создание платежа. репозитории только читают и пишут строки. Payment — класс с readonly-полями и переходами succeed(now), fail(now), requireRefund(now), каждый возвращает Result и Err, если статус не pending; Order.paid(...) и Order.refundRequired(...) — фабрики; репозиторий сохраняет то, что вернула сущность
+
+2 checkout не трогает таблицы reservations и offer_inventory напрямую. inventory публикует в application/interfaces порт ReservationFulfilment { convert(reservationId, now), release(reservationId, now, reason), lockAndInspect(reservationId) }, реализует его в своей infrastructure, композиционный корень отдаёт checkout фабрику fulfilmentFor(tx). порядок блокировок payments → reservations → offer_inventory сохраняется
+
+3 UnitOfWork отдаёт репозитории, а не Db: InventoryTx { reservations }, CheckoutTx { payments, inbox, orders, fulfilment }. тип Tx и UnitOfWork<Tx> в application/interfaces модуля, сборка в infrastructure, проводка в <module>.module.ts. repositoryFor из сервисов убрать; application не импортирует ничего из shared/db
+
+4 баг двойного клика по оплате: проверка существующего платежа идёт до FOR UPDATE брони, второй параллельный запрос вставляет, ловит unique violation и делает SELECT в уже aborted транзакции → 500. после блокировки брони повторить проверку платежа; unique violation после этого — invariant breach, бросать. тест: два параллельных POST /api/payments на одну бронь → оба 201 с одним id
+
+5 границы на внешние пакеты через boundaries/external: domain и application не импортируют fastify, @fastify/*, @prisma/client, pg, node:crypto; @dropvault/contracts разрешён как источник enum-ов и типов событий. две пробы: domain → @prisma/client и application → fastify, обе падают. порт IdGenerator в shared/core, RandomIdGenerator в shared/ids, SequentialIdGenerator для тестов; randomUUID из сервисов уходит туда
+
+6 мелочи: fetch в MockProviderAdapter с AbortSignal.timeout(5000); total каталога считать отдельным COUNT, когда страница пуста; compose: restart: unless-stopped на db, api, web, healthcheck у api через wget на /api/health, web ждёт api по service_healthy. куку Secure по NODE_ENV не делать — compose ходит по http и логин сломается; в PLAN known limitations: Secure за https-прокси, дубликат eventId для другого платежа вернёт чужой исход
+
+gate зелёный, 46 тестов остаются зелёными плюс новый, CLAUDE.md §3 дополнен портом fulfilment и правилом про внешние пакеты, коммит сам.
+
+дальше сразу SPA, коммиты 7–9, без пауз. контракты и эндпоинты — как в коммите 5, менять их нельзя; не хватает поля — остановись и предложи.
+
+структура apps/web/src:
+ main.tsx; app/ store.ts, router.tsx (lazy-роуты, RequireAuth, errorElement), hooks.ts
+ shared/api/ api.ts (один createApi с tagTypes), base-query.ts (fetchBaseQuery, читает X-Server-Time в общие часы, 401 → сброс сессии и приватных кэшей), api-error.ts (ветвление только по code)
+ shared/time/ server-clock.ts (один тикающий источник на useSyncExternalStore, useServerNow, useHasPassed), format.ts (Intl en-US, деньги из минорных единиц по валюте)
+ shared/ui/ Layout, Button, Badge, Countdown, ErrorNotice — глупые, memo
+ features/<auth|catalog|reservations|checkout|orders|admin>/ <flow>.api.ts (injectEndpoints — единственное место с URL), <Name>Page.tsx (smart: хуки, селекторы, useCallback-хендлеры), <Name>.tsx (dumb: memo, props), session.slice.ts только в auth
+
+правила: серверные данные только через RTK Query, в localStorage ничего серверного; открыт/закрыт и активна/истекла — от серверных часов, не от опрошенного status; отдельный тикающий Countdown не перерисовывает соседей; покупка показывается подтверждённой только когда GET /api/payments/:id отвечает succeeded; фильтры и страница — в URL; мутация инвалидирует теги, ручных refetch нет; ключи списков — id
+
+коммит 7: shell, store, роутер, серверные часы, логин, каталог с поиском, фильтрами по игре/категории/датам, переключателем live, пагинацией и отсчётом до открытия на карточке
+коммит 8: страница оффера с формой брони 1–3 и живой бронью из GET /api/me/reservations вместо формы, отсчёт брони, кнопка оплаты → POST /api/payments; pay-страница /pay/:paymentId с succeed / fail / «доставить ещё раз» через settle; /payments/:id с опросом раз в секунду до терминального статуса; мои покупки с QR (qrcode.react, кодирует orderId) на каждой оплаченной; 404 и error-страницы
+коммит 9: /admin — форма создать дроп и список заказов, видна только роли admin; бокс 15 минут, не укладывается — остановись и скажи, что отрезать
+
+тесты SPA: vitest без jsdom на чистую логику — серверные часы, правила статуса, кодек фильтров в URL, формат денег; компонентные не нужны. gate после каждого коммита: typecheck, lint с react-правилами, prettier, тесты; автокоммит при зелёном. AI_LOG дополнить этим промптом в коммите 6. в конце — что вошло в каждый коммит и фактическое время
+```

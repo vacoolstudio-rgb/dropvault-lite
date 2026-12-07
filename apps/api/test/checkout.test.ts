@@ -91,6 +91,36 @@ describe('checkout: payments and webhook', () => {
     expect(fetched.json()).toEqual(payment);
   });
 
+  it('R9: two parallel payment requests for one reservation both answer 201 with the same id', async () => {
+    const player = await createPlayer(context.prisma);
+    const offerId = await createOffer(context.prisma, { opensAt: T0, stockTotal: 5 });
+    const cookie = cookieOf(player);
+    const reserved = await context.app.inject({
+      method: 'POST',
+      url: '/api/reservations',
+      headers: { cookie },
+      payload: { offerId, qty: 1 },
+    });
+    const reservationId = reserved.json<ReservationView>().id;
+    const [first, second] = await Promise.all([
+      context.app.inject({
+        method: 'POST',
+        url: '/api/payments',
+        headers: { cookie },
+        payload: { reservationId },
+      }),
+      context.app.inject({
+        method: 'POST',
+        url: '/api/payments',
+        headers: { cookie },
+        payload: { reservationId },
+      }),
+    ]);
+    expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+    expect(first.json<PaymentView>().id).toBe(second.json<PaymentView>().id);
+    expect(await context.prisma.payment.count({ where: { reservationId } })).toBe(1);
+  });
+
   it('R9/R17: no payment for a reservation that is expired or owned by someone else', async () => {
     const owner = await createPlayer(context.prisma);
     const other = await createPlayer(context.prisma);

@@ -25,7 +25,7 @@ describe('catalog (R1, R2)', () => {
 
   beforeAll(async () => {
     context = await createTestContext(T0);
-    gameId = await createGame(context.prisma, `Catalog Game ${T0.getTime()}`);
+    gameId = await createGame(context.prisma);
     ids['pastPack'] = await createOffer(context.prisma, {
       gameId,
       name: 'Alpha Coin Pack',
@@ -77,6 +77,8 @@ describe('catalog (R1, R2)', () => {
     const second = await list('&page=2&pageSize=3');
     expect(names(second)).toEqual(['Delta Coin Pack']);
     expect(second).toMatchObject({ page: 2, pageSize: 3, total: 4 });
+    const beyond = await list('&page=9&pageSize=3');
+    expect(beyond).toMatchObject({ items: [], page: 9, pageSize: 3, total: 4 });
   });
 
   it('R1: searches by name, case-insensitively', async () => {

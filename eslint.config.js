@@ -157,6 +157,8 @@ export const configs = [
     plugins: { boundaries },
     settings: {
       'boundaries/include': [`${API}/**/*`],
+      // boundaries/external is the documented rule for package policies; its rename notice is noise here.
+      'boundaries/legacy-warnings': false,
       // First matching descriptor wins (elements-single-match defaults to true), so order matters.
       'boundaries/elements': [
         {
@@ -185,6 +187,7 @@ export const configs = [
         },
         { type: 'module-root', pattern: `${MODULES}/*`, capture: ['module'], partialMatch: false },
         { type: 'shared-core', pattern: `${API}/shared/core`, partialMatch: false },
+        { type: 'shared-db', pattern: `${API}/shared/db`, partialMatch: false },
         { type: 'shared', pattern: `${API}/shared`, partialMatch: false },
         { type: 'app', pattern: API, partialMatch: false },
       ],
@@ -192,6 +195,28 @@ export const configs = [
     rules: {
       'boundaries/no-unknown-dependencies': 'error',
       'boundaries/no-unknown-files': 'error',
+      // domain and application know nothing about the web framework or the database driver;
+      // @dropvault/contracts stays allowed as the source of enums and event types.
+      'boundaries/external': [
+        'error',
+        {
+          default: 'allow',
+          policies: [
+            {
+              from: [elementOf('domain'), elementOf('application')],
+              disallow: [
+                'fastify',
+                '@fastify/*',
+                '@prisma/client',
+                '@prisma/*',
+                'pg',
+                'node:crypto',
+              ],
+              message: 'domain and application must not depend on this package (CLAUDE.md §3)',
+            },
+          ],
+        },
+      ],
       'boundaries/dependencies': [
         'error',
         {
@@ -217,6 +242,7 @@ export const configs = [
                 dependencyTo(ownModule('application')),
                 dependencyTo(ownModule('infrastructure')),
                 dependencyTo(elementOf('shared-core')),
+                dependencyTo(elementOf('shared-db')),
                 dependencyTo(elementOf('shared')),
               ],
             },
@@ -239,6 +265,7 @@ export const configs = [
                 dependencyTo(ownModule('presentation')),
                 dependencyTo(elementOf('module-root')),
                 dependencyTo(elementOf('shared-core')),
+                dependencyTo(elementOf('shared-db')),
                 dependencyTo(elementOf('shared')),
               ],
             },
@@ -247,14 +274,33 @@ export const configs = [
               allow: [
                 dependencyTo(elementOf('module-root')),
                 dependencyTo(elementOf('shared-core')),
+                dependencyTo(elementOf('shared-db')),
                 dependencyTo(elementOf('shared')),
               ],
             },
             { from: elementOf('shared-core'), allow: [dependencyTo(elementOf('shared-core'))] },
             {
-              from: elementOf('shared'),
-              allow: [dependencyTo(elementOf('shared-core')), dependencyTo(elementOf('shared'))],
+              from: [elementOf('shared'), elementOf('shared-db')],
+              allow: [
+                dependencyTo(elementOf('shared-core')),
+                dependencyTo(elementOf('shared-db')),
+                dependencyTo(elementOf('shared')),
+              ],
             },
+          ],
+        },
+      ],
+    },
+  },
+
+  {
+    files: [`${MODULES}/*/domain/**/*.ts`, `${MODULES}/*/application/**/*.ts`],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'node:crypto', message: 'Use the IdGenerator port / shared adapters instead.' },
           ],
         },
       ],

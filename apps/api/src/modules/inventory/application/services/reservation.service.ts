@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
-
 import type { Clock } from '../../../../shared/core/clock.interface.js';
+import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   expiryFor,
@@ -9,15 +8,12 @@ import {
   type ReservationRepository,
   reservationNotFound,
 } from '../../domain/index.js';
-import type {
-  ReservationRepositoryFactory,
-  UnitOfWork,
-} from '../interfaces/unit-of-work.interface.js';
+import type { UnitOfWork } from '../interfaces/unit-of-work.interface.js';
 
 export interface ReservationServiceDependencies {
   readonly clock: Clock;
+  readonly ids: IdGenerator;
   readonly uow: UnitOfWork;
-  readonly repositoryFor: ReservationRepositoryFactory;
   readonly repository: ReservationRepository;
   readonly ttlMinutes: number;
 }
@@ -34,8 +30,8 @@ export class ReservationService {
   ): Promise<Result<Reservation, InventoryError>> {
     const now = this.deps.clock.now();
     return this.deps.uow.run((tx) =>
-      this.deps.repositoryFor(tx).reserve({
-        reservationId: randomUUID(),
+      tx.reservations.reserve({
+        reservationId: this.deps.ids.next(),
         offerId,
         playerId,
         qty,
@@ -62,7 +58,7 @@ export class ReservationService {
   async releaseExpired(offerId?: string): Promise<number> {
     const now = this.deps.clock.now();
     const result = await this.deps.uow.run(async (tx) =>
-      ok(await this.deps.repositoryFor(tx).releaseExpired(now, offerId)),
+      ok(await tx.reservations.releaseExpired(now, offerId)),
     );
     return result.ok ? result.value : 0;
   }

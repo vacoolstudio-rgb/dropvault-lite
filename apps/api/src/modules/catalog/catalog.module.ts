@@ -1,4 +1,5 @@
 import type { Clock } from '../../shared/core/clock.interface.js';
+import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
 import type { PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
 import type { SessionGuards } from '../../shared/http/session.js';
@@ -19,16 +20,19 @@ export interface CatalogModule {
 export interface CatalogModuleDependencies {
   readonly prisma: PrismaClient;
   readonly clock: Clock;
+  readonly ids: IdGenerator;
   readonly guards: SessionGuards;
 }
 
 export function createCatalogModule({
   prisma,
   clock,
+  ids,
   guards,
 }: CatalogModuleDependencies): CatalogModule {
   const catalogService = new CatalogService({
     clock,
+    ids,
     offers: new PrismaOfferRepository(prisma),
     offerList: new OfferListReadModel(prisma),
     games: new PrismaGameRepository(prisma),

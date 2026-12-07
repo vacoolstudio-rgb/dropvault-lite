@@ -1,12 +1,11 @@
 import type { Result } from '../../../../shared/core/result.js';
-import type { Db } from '../../../../shared/db/prisma.client.js';
 import type { ReservationRepository } from '../../domain/index.js';
 
-// The transaction handle this module's repositories are bound to.
-export type Tx = Db;
-
-export interface UnitOfWork {
-  run<T, E>(work: (tx: Tx) => Promise<Result<T, E>>): Promise<Result<T, E>>;
+// What a transaction hands to the inventory use cases: repositories, never a database handle.
+export interface InventoryTx {
+  readonly reservations: ReservationRepository;
 }
 
-export type ReservationRepositoryFactory = (tx: Tx) => ReservationRepository;
+export interface UnitOfWork {
+  run<T, E>(work: (tx: InventoryTx) => Promise<Result<T, E>>): Promise<Result<T, E>>;
+}

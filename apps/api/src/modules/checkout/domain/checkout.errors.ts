@@ -4,6 +4,7 @@ export type CheckoutError = DomainError<
   | 'NOT_FOUND'
   | 'RESERVATION_NOT_ACTIVE'
   | 'PAYMENT_NOT_FOUND'
+  | 'PAYMENT_NOT_PENDING'
   | 'INVALID_SIGNATURE'
   | 'PROVIDER_DELIVERY_FAILED'
 >;
@@ -14,6 +15,8 @@ export const reservationNotActive = (): CheckoutError =>
   domainError('RESERVATION_NOT_ACTIVE', 'The reservation is no longer active');
 export const paymentNotFound = (): CheckoutError =>
   domainError('PAYMENT_NOT_FOUND', 'Payment not found');
+export const paymentNotPending = (status: string): CheckoutError =>
+  domainError('PAYMENT_NOT_PENDING', `Payment is already ${status}`);
 export const invalidSignature = (): CheckoutError =>
   domainError('INVALID_SIGNATURE', 'Webhook signature does not match');
 export const providerDeliveryFailed = (reason: string): CheckoutError =>

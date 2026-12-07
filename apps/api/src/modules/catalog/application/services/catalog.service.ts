@@ -1,8 +1,7 @@
-import { randomUUID } from 'node:crypto';
-
 import type { OfferDraft } from '@dropvault/contracts';
 
 import type { Clock } from '../../../../shared/core/clock.interface.js';
+import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   type CatalogError,
@@ -19,6 +18,7 @@ import {
 
 export interface CatalogServiceDependencies {
   readonly clock: Clock;
+  readonly ids: IdGenerator;
   readonly offers: OfferRepository;
   readonly offerList: OfferListReader;
   readonly games: GameRepository;
@@ -42,7 +42,7 @@ export class CatalogService {
 
   async createOffer(draft: OfferDraft): Promise<Result<Offer, CatalogError>> {
     const created = await this.deps.offers.create({
-      id: randomUUID(),
+      id: this.deps.ids.next(),
       gameId: draft.gameId,
       name: draft.name,
       category: draft.category,

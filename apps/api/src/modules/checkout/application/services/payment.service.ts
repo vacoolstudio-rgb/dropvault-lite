@@ -1,41 +1,76 @@
-import { randomUUID } from 'node:crypto';
-
 import type { Clock } from '../../../../shared/core/clock.interface.js';
+import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   type CheckoutError,
-  type Payment,
+  type Order,
+  type OrderRepository,
+  Payment,
   type PaymentRepository,
   paymentNotFound,
+  reservationNotActive,
+  reservationNotFound,
 } from '../../domain/index.js';
-import type { PaymentRepositoryFactory, UnitOfWork } from '../interfaces/unit-of-work.interface.js';
+import type { UnitOfWork } from '../interfaces/unit-of-work.interface.js';
 
 export interface PaymentServiceDependencies {
   readonly clock: Clock;
+  readonly ids: IdGenerator;
   readonly uow: UnitOfWork;
-  readonly repositoryFor: PaymentRepositoryFactory;
-  readonly repository: PaymentRepository;
+  readonly payments: PaymentRepository;
+  readonly orders: OrderRepository;
+}
+
+export interface PaymentWithOrder {
+  readonly payment: Payment;
+  readonly order: Order | null;
 }
 
 export class PaymentService {
   constructor(private readonly deps: PaymentServiceDependencies) {}
 
-  // One payment per reservation: a repeated call returns the existing one (R9).
+  // One payment per reservation; a repeated or concurrent call returns the existing one (R9).
+  // Lock order: payments (by reservation) -> reservations -> payments again. The second look
+  // after the reservation lock is what makes two parallel clicks converge on one row.
   create(playerId: string, reservationId: string): Promise<Result<Payment, CheckoutError>> {
     const now = this.deps.clock.now();
-    return this.deps.uow.run((tx) =>
-      this.deps.repositoryFor(tx).createForReservation({
-        paymentId: randomUUID(),
+    return this.deps.uow.run(async (tx) => {
+      const existing = await tx.payments.lockByReservation(reservationId);
+      if (existing !== null)
+        return existing.playerId === playerId ? ok(existing) : err(reservationNotFound());
+
+      const reservation = await tx.fulfilment.lockAndInspect(reservationId);
+      if (reservation?.playerId !== playerId) return err(reservationNotFound());
+      if (reservation.status !== 'active' || reservation.expiresAt.getTime() <= now.getTime()) {
+        return err(reservationNotActive());
+      }
+
+      const raced = await tx.payments.lockByReservation(reservationId);
+      if (raced !== null) return ok(raced);
+
+      const payment = Payment.pending({
+        id: this.deps.ids.next(),
         reservationId,
         playerId,
-        now,
-      }),
-    );
+        offerId: reservation.offerId,
+        qty: reservation.qty,
+        amountMinor: reservation.qty * reservation.priceMinor,
+        currency: reservation.currency,
+        createdAt: now,
+      });
+      await tx.payments.insert(payment);
+      return ok(payment);
+    });
   }
 
   // Another player's payment is reported as missing (R17).
-  async getOwned(playerId: string, paymentId: string): Promise<Result<Payment, CheckoutError>> {
-    const payment = await this.deps.repository.findById(paymentId);
-    return payment?.playerId === playerId ? ok(payment) : err(paymentNotFound());
+  async getOwned(
+    playerId: string,
+    paymentId: string,
+  ): Promise<Result<PaymentWithOrder, CheckoutError>> {
+    const payment = await this.deps.payments.findById(paymentId);
+    if (payment?.playerId !== playerId) return err(paymentNotFound());
+    const order = await this.deps.orders.findByPaymentId(payment.id);
+    return ok({ payment, order });
   }
 }

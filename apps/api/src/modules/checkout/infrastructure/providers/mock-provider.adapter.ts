@@ -12,7 +12,8 @@ import {
   type WebhookSigner,
 } from '../../domain/index.js';
 
-// The whole "payment provider": one signed POST to our own webhook. No queue, no timeout, no retry.
+// The whole "payment provider": one signed POST to our own webhook. No queue, no retry; a 5 s
+// abort guards the request against a hung loopback call.
 export class MockProviderAdapter {
   constructor(
     private readonly signer: WebhookSigner,
@@ -29,6 +30,7 @@ export class MockProviderAdapter {
           [WEBHOOK_SIGNATURE_HEADER]: this.signer.sign(event),
         },
         body: JSON.stringify(event),
+        signal: AbortSignal.timeout(5000),
       });
     } catch (error: unknown) {
       return err(providerDeliveryFailed(error instanceof Error ? error.message : 'network error'));

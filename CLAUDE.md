@@ -53,10 +53,11 @@ apps/api/src/
       controllers/*.controller.ts  dto/*.dto.ts  mappers/*.mapper.ts  index.ts
     <module>.module.ts   create<Module>Module(deps): wiring, manual DI, the only import surface for others
   shared/
-    core/              result.ts, clock.interface.ts, domain-error.ts — the only shared code domain may import
+    core/              result.ts, clock.interface.ts, id-generator.interface.ts, domain-error.ts — the only shared code domain may import
     clock/             system.clock.ts, fake.clock.ts
     config/            env.schema.ts, config.service.ts
-    db/                prisma.client.ts, unit-of-work.ts, pg-error.ts
+    db/                prisma.client.ts, transaction-runner.ts, pg-error.ts (infrastructure and wiring only)
+    ids/               random-id.generator.ts, sequential-id.generator.ts
     http/              app.types.ts, http-error.ts, error-status.ts, error-handler.ts, unwrap.ts,
                        zod-dto.ts, session.ts
     security/          password-hash.ts
@@ -85,8 +86,25 @@ packages/contracts/    zod schemas, inferred types, error codes — used by api 
   - `<module>.module.ts` → anything in its own module, other modules' `*.module.ts`, `shared/*`.
   - `app.module.ts`, `main.ts`, `seed/` → `*.module.ts`, `shared/*`.
   - `shared/*` never imports a module. `shared/core` imports only `shared/core`.
-- Cross-module data access happens through SQL on shared tables inside the owning use case
-  (checkout converts a reservation in its own transaction), never through another module's classes.
+- Cross-module work goes through ports declared by the consumer and implemented by the owner:
+  checkout declares `ReservationFulfilment { lockAndInspect, convert, release }` in its
+  `application/interfaces`, inventory implements it in its `infrastructure` over its own tables, and
+  `AppModule` hands checkout the factory `fulfilmentFor(db)`. Checkout never touches `reservations`
+  or `offer_inventory` directly; the lock order payments → reservations → offer_inventory holds
+  because checkout calls its payment repository before the port.
+- A module's `UnitOfWork` hands repositories to the use case (`InventoryTx { reservations }`,
+  `CheckoutTx { payments, inbox, orders, fulfilment }`), never a database handle. `Tx` and
+  `UnitOfWork` live in the module's `application/interfaces`, the assembly in `infrastructure/*.factory.ts`
+  over `shared/db/transaction-runner.ts`, the wiring in `<module>.module.ts`. `application` imports
+  nothing from `shared/db` (boundaries element `shared-db`, probed).
+- External packages: `domain` and `application` import neither `fastify`, `@fastify/*`,
+  `@prisma/client`, `pg` nor `node:crypto` (`boundaries/external` plus `no-restricted-imports`,
+  both probed). `@dropvault/contracts` stays allowed as the source of enums and event types.
+  Ids come from the `IdGenerator` port in `shared/core` (`RandomIdGenerator` in `shared/ids`,
+  `SequentialIdGenerator` for tests); time from `Clock`.
+- Entities with transitions are classes with readonly fields that return a new instance in a
+  `Result` (`Payment.succeed/fail/requireRefund`, `Order.paid`); repositories persist what the entity
+  returned and never decide state.
 
 ## 4. Typing and lint
 

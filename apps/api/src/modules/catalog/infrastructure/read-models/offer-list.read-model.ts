@@ -27,6 +27,17 @@ const likePattern = (text: string): string => {
 export class OfferListReadModel implements OfferListReader {
   constructor(private readonly db: Db) {}
 
+  // A page past the end carries no window total; count the filtered set separately.
+  private async count(conditions: Prisma.Sql[]): Promise<number> {
+    const rows = await this.db.$queryRaw<{ total: number }[]>`
+      SELECT COUNT(*)::int AS total
+      FROM offers o
+      JOIN games g ON g.id = o.game_id
+      JOIN offer_inventory i ON i.offer_id = o.id
+      WHERE ${Prisma.join(conditions, ' AND ')}`;
+    return rows[0]?.total ?? 0;
+  }
+
   async findPage(query: OfferListQuery, now: Date): Promise<OfferPage> {
     const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];
     if (query.q !== undefined) conditions.push(Prisma.sql`o.name ILIKE ${likePattern(query.q)}`);
@@ -68,7 +79,7 @@ export class OfferListReadModel implements OfferListReader {
         stockSold: row.stock_sold,
         perPlayerLimit: row.per_player_limit,
       })),
-      total: rows[0]?.total ?? 0,
+      total: rows[0]?.total ?? (await this.count(conditions)),
     };
   }
 }

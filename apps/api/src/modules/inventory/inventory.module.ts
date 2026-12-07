@@ -1,15 +1,16 @@
 import type { ConfigService } from '../../shared/config/config.service.js';
 import type { Clock } from '../../shared/core/clock.interface.js';
-import type { PrismaClient } from '../../shared/db/prisma.client.js';
-import { UnitOfWork } from '../../shared/db/unit-of-work.js';
+import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
+import type { Db, PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
 import type { SessionGuards } from '../../shared/http/session.js';
 
-import { ReservationService } from './application/index.js';
+import { type ReservationFulfilment, ReservationService } from './application/index.js';
 import {
+  createInventoryUnitOfWork,
   ExpiryScheduler,
   PrismaReservationRepository,
-  reservationRepositoryFactory,
+  reservationFulfilmentFor,
 } from './infrastructure/index.js';
 import { ReservationController } from './presentation/index.js';
 
@@ -17,11 +18,14 @@ export interface InventoryModule {
   readonly controllers: readonly Controller[];
   readonly reservationService: ReservationService;
   readonly scheduler: ExpiryScheduler;
+  // Port for checkout: inventory's SQL over its own tables, run inside checkout's transaction.
+  readonly fulfilmentFor: (db: Db) => ReservationFulfilment;
 }
 
 export interface InventoryModuleDependencies {
   readonly prisma: PrismaClient;
   readonly clock: Clock;
+  readonly ids: IdGenerator;
   readonly config: ConfigService;
   readonly guards: SessionGuards;
 }
@@ -29,13 +33,14 @@ export interface InventoryModuleDependencies {
 export function createInventoryModule({
   prisma,
   clock,
+  ids,
   config,
   guards,
 }: InventoryModuleDependencies): InventoryModule {
   const reservationService = new ReservationService({
     clock,
-    uow: new UnitOfWork(prisma),
-    repositoryFor: reservationRepositoryFactory,
+    ids,
+    uow: createInventoryUnitOfWork(prisma),
     repository: new PrismaReservationRepository(prisma),
     ttlMinutes: config.get('RESERVATION_TTL_MINUTES'),
   });
@@ -47,5 +52,6 @@ export function createInventoryModule({
     controllers: [new ReservationController(reservationService, guards)],
     reservationService,
     scheduler,
+    fulfilmentFor: reservationFulfilmentFor,
   };
 }

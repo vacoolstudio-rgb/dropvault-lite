@@ -10,15 +10,16 @@ class RollbackSignal extends Error {
 }
 
 // READ COMMITTED set explicitly; commits on Ok, rolls back on Err (CLAUDE.md §2).
-export class UnitOfWork {
+// Each module wraps it into its own UnitOfWork that hands out repositories instead of a Db.
+export class TransactionRunner {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async run<T, E>(work: (tx: Db) => Promise<Result<T, E>>): Promise<Result<T, E>> {
+  async run<T, E>(work: (db: Db) => Promise<Result<T, E>>): Promise<Result<T, E>> {
     const outcome: { failure?: Err<E> } = {};
     try {
       return await this.prisma.$transaction(
-        async (tx) => {
-          const result = await work(tx);
+        async (db) => {
+          const result = await work(db);
           if (!result.ok) {
             outcome.failure = result;
             throw new RollbackSignal();

@@ -22,7 +22,7 @@ export class PaymentController implements Controller {
         const player = currentPlayer(request);
         const payment = unwrap(await this.payments.create(player.id, request.body.reservationId));
         void reply.status(201);
-        return toPaymentView(payment);
+        return toPaymentView(payment, null);
       },
     );
 
@@ -34,8 +34,10 @@ export class PaymentController implements Controller {
       },
       async (request) => {
         const player = currentPlayer(request);
-        const payment = unwrap(await this.payments.getOwned(player.id, request.params.id));
-        return toPaymentView(payment);
+        const { payment, order } = unwrap(
+          await this.payments.getOwned(player.id, request.params.id),
+        );
+        return toPaymentView(payment, order);
       },
     );
   }
