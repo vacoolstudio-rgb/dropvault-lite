@@ -9,6 +9,7 @@ import { isDatabaseUnavailable } from '../db/db-availability.js';
 
 import type { App } from './app.types.js';
 import { HttpError } from './http-error.js';
+import type { SecretMasker } from './secret-mask.js';
 
 const body = (code: ErrorCode, message: string, details?: unknown): ApiError => ({
   error: details === undefined ? { code, message } : { code, message, details },
@@ -22,17 +23,23 @@ const statusOf = (error: unknown): number =>
     ? error.statusCode
     : 500;
 
-// What a 5xx log line may carry: never a Prisma meta or a request body.
-const loggable = (error: unknown): Record<string, unknown> => {
-  if (!(error instanceof Error)) return { name: 'unknown', message: String(error) };
-  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
-  return {
-    name: error.name,
-    message: error.message,
-    stack: error.stack,
-    ...(code !== undefined && { code }),
+// What a 5xx log line may carry: never a Prisma meta or a request body, never a secret.
+const loggableWith =
+  (mask: SecretMasker) =>
+  (error: unknown): Record<string, unknown> => {
+    if (!(error instanceof Error)) return { name: 'unknown', message: mask(String(error)) };
+    const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+    return {
+      name: error.name,
+      message: mask(error.message),
+      ...(error.stack !== undefined && { stack: mask(error.stack) }),
+      ...(code !== undefined && { code }),
+    };
   };
-};
+
+// 401, 403 and a bad webhook signature are worth a line; other 4xx are the client's business.
+const isSecurityEvent = (error: HttpError): boolean =>
+  error.status === 401 || error.status === 403 || error.code === 'INVALID_SIGNATURE';
 
 // Fastify's own 4xx (parse errors, limits) become a canonical body with a fixed, safe message.
 const CLIENT_ERRORS: Readonly<Record<number, { code: ErrorCode; message: string }>> = {
@@ -46,7 +53,9 @@ const CLIENT_ERRORS: Readonly<Record<number, { code: ErrorCode; message: string 
 };
 
 // Every error leaves through here with the canonical body (docs/PLAN.md §2).
-export function registerErrorHandling(app: App): void {
+export function registerErrorHandling(app: App, mask: SecretMasker): void {
+  const loggable = loggableWith(mask);
+
   app.setNotFoundHandler((request, reply) => {
     void reply
       .status(404)
@@ -55,6 +64,19 @@ export function registerErrorHandling(app: App): void {
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
+      if (isSecurityEvent(error)) {
+        request.log.warn(
+          {
+            event: 'security.rejected',
+            code: error.code,
+            method: request.method,
+            url: request.url,
+            ip: request.ip,
+            reqId: request.id,
+          },
+          'security.rejected',
+        );
+      }
       void reply.status(error.status).send(body(error.code, error.message, error.details));
       return;
     }

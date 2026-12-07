@@ -41,6 +41,8 @@ export function createSessionGuards(resolve: SessionResolver): SessionGuards {
   };
   const requireSession: preValidationAsyncHookHandler = async (request) => {
     request.sessionPlayer = await authenticate(request);
+    // documented Fastify way to add request-scoped context to the log
+    request.log = request.log.child({ playerId: request.sessionPlayer.id });
   };
   const requireRole =
     (role: PlayerRole): preValidationAsyncHookHandler =>
@@ -48,6 +50,7 @@ export function createSessionGuards(resolve: SessionResolver): SessionGuards {
       const player = await authenticate(request);
       if (player.role !== role) throw new HttpError(403, 'FORBIDDEN', `Requires role ${role}`);
       request.sessionPlayer = player;
+      request.log = request.log.child({ playerId: player.id });
     };
   return { requireSession, requireRole };
 }

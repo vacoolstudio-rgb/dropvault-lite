@@ -1,3 +1,4 @@
+import type { Logger } from '../../../../shared/core/logger.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import type { TtlCache } from '../../../../shared/core/ttl-cache.interface.js';
 import type { SessionPlayer } from '../../../../shared/http/session.js';
@@ -20,13 +21,18 @@ export class AuthService {
     private readonly players: PlayerRepository,
     // resolved sessions are cached briefly: one lookup per player per TTL, not per request
     private readonly sessions: TtlCache<string, SessionPlayer>,
+    private readonly logger: Logger,
   ) {}
 
   async login(username: string, password: string): Promise<Result<SessionPlayer, IdentityError>> {
     const player = await this.players.findByUsername(username);
-    if (player === null) return err(invalidCredentials());
-    const isMatch = await isPasswordMatch(password, player.passwordHash);
-    return isMatch ? ok(toSession(player)) : err(invalidCredentials());
+    const isMatch = player !== null && (await isPasswordMatch(password, player.passwordHash));
+    if (player === null || !isMatch) {
+      this.logger.warn('auth.login_failed', { username });
+      return err(invalidCredentials());
+    }
+    this.logger.info('auth.login', { playerId: player.id });
+    return ok(toSession(player));
   }
 
   // Cookie value -> player; null means the session is stale or forged. A player deleted or

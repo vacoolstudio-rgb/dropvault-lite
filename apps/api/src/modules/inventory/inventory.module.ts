@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { ConfigService } from '../../shared/config/config.service.js';
 import type { Clock } from '../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
+import type { Logger } from '../../shared/core/logger.interface.js';
 import type { Db, PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
 import type { SessionGuards } from '../../shared/http/session.js';
@@ -31,6 +32,7 @@ export interface InventoryModuleDependencies {
   readonly config: ConfigService;
   readonly guards: SessionGuards;
   readonly log: FastifyBaseLogger;
+  readonly logger: Logger;
 }
 
 export function createInventoryModule({
@@ -40,6 +42,7 @@ export function createInventoryModule({
   config,
   guards,
   log,
+  logger,
 }: InventoryModuleDependencies): InventoryModule {
   const reservationService = new ReservationService({
     clock,
@@ -47,9 +50,10 @@ export function createInventoryModule({
     uow: createInventoryUnitOfWork(prisma, log),
     repository: new PrismaReservationRepository(prisma),
     ttlMinutes: config.get('RESERVATION_TTL_MINUTES'),
+    logger,
   });
   const scheduler = new ExpiryScheduler(
-    () => reservationService.releaseExpired(),
+    () => reservationService.releaseExpired(undefined, 'sweep'),
     config.get('SWEEP_INTERVAL_SECONDS') * 1000,
   );
   return {

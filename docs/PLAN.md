@@ -126,7 +126,7 @@ Trade-off: a player who paid late sees "refund required" instead of goods. Re-re
 - Live stock push via polling/SSE/WS — optional §6 outside the chosen items; offer page refetches on navigation and focus.
 - Cache write-up — optional §6 outside the chosen items.
 - Money or stock ledger — counters + CHECK + inbox already hold the invariants; a ledger is a second source of truth to keep in sync.
-- Metrics, tracing — not in the brief; pino request logs with a request id are enough to debug a demo.
+- Metrics, tracing — not in the brief; the structured application log (request lines with `x-request-id`, one business event per step, warn-level security events, secrets redacted) is what a demo and a live session need.
 - Rate limiters — none at all: not in the brief, and a per-IP limiter collides with the 200-parallel test from one inject IP.
 - helmet, swagger — not in the brief; SPA is served same-origin behind a proxy, contracts live in zod.
 - Saga, outbox, circuit breaker, partitioning — one database, one transaction per use case; scale is out of scope (§7).

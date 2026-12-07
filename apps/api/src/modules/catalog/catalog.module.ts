@@ -1,6 +1,7 @@
 import { InMemoryTtlCache } from '../../shared/cache/in-memory-ttl.cache.js';
 import type { Clock } from '../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
+import type { Logger } from '../../shared/core/logger.interface.js';
 import type { PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
 import type { SessionGuards } from '../../shared/http/session.js';
@@ -23,6 +24,7 @@ export interface CatalogModuleDependencies {
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly guards: SessionGuards;
+  readonly logger: Logger;
 }
 
 const GAMES_CACHE_TTL_MS = 60_000;
@@ -32,6 +34,7 @@ export function createCatalogModule({
   clock,
   ids,
   guards,
+  logger,
 }: CatalogModuleDependencies): CatalogModule {
   const catalogService = new CatalogService({
     clock,
@@ -40,6 +43,7 @@ export function createCatalogModule({
     offerList: new OfferListReadModel(prisma),
     games: new PrismaGameRepository(prisma),
     gamesCache: new InMemoryTtlCache(clock, { ttlMs: GAMES_CACHE_TTL_MS, maxEntries: 1 }),
+    logger,
   });
   return {
     controllers: [

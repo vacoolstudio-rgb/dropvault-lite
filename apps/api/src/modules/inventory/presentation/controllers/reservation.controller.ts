@@ -52,6 +52,7 @@ export class ReservationController implements Controller {
     app.get(
       '/api/me/reservations',
       {
+        logLevel: 'warn',
         preValidation: this.guards.requireSession,
         schema: { response: { 200: ReservationListDto.schema } },
       },

@@ -1,5 +1,6 @@
 import type { Clock } from '../../../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
+import type { Logger } from '../../../../shared/core/logger.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   expiryFor,
@@ -16,6 +17,7 @@ export interface ReservationServiceDependencies {
   readonly uow: UnitOfWork;
   readonly repository: ReservationRepository;
   readonly ttlMinutes: number;
+  readonly logger: Logger;
 }
 
 const RETRY_AFTER_RELEASE = new Set<InventoryError['code']>(['SOLD_OUT', 'ALREADY_RESERVED']);
@@ -49,18 +51,34 @@ export class ReservationService {
     qty: number,
   ): Promise<Result<Reservation, InventoryError>> {
     const first = await this.attempt(playerId, offerId, qty);
-    if (first.ok || !RETRY_AFTER_RELEASE.has(first.error.code)) return first;
-    const released = await this.releaseExpired(offerId);
-    return released > 0 ? this.attempt(playerId, offerId, qty) : first;
+    let result = first;
+    if (!first.ok && RETRY_AFTER_RELEASE.has(first.error.code)) {
+      const released = await this.releaseExpired(offerId, 'retry');
+      if (released > 0) result = await this.attempt(playerId, offerId, qty);
+    }
+    if (result.ok) {
+      this.deps.logger.info('reservation.created', {
+        reservationId: result.value.id,
+        offerId,
+        playerId,
+        qty,
+      });
+    } else {
+      this.deps.logger.info('reservation.refused', { offerId, playerId, code: result.error.code });
+    }
+    return result;
   }
 
   // Sweeper entry point (all offers) and the retry path (one offer).
-  async releaseExpired(offerId?: string): Promise<number> {
+  async releaseExpired(offerId?: string, reason: 'sweep' | 'retry' = 'sweep'): Promise<number> {
     const now = this.deps.clock.now();
     const result = await this.deps.uow.run(async (tx) =>
       ok(await tx.reservations.releaseExpired(now, offerId)),
     );
-    return result.ok ? result.value : 0;
+    const released = result.ok ? result.value : 0;
+    if (released > 0)
+      this.deps.logger.info('reservation.released', { offerId: offerId ?? null, released, reason });
+    return released;
   }
 
   // Owner is the session player; another player's reservation is reported as missing (R17).

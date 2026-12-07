@@ -370,3 +370,44 @@ ETag, TtlCache, nginx, keepUnusedDataFor); commit 16 docs; optional A–D only i
 В лимит только на логин, 10 минут: @fastify/rate-limit на POST /api/auth/login, 10 в минуту по ip+username, 429 с Retry-After, в тестах выключен через env; остальных лимитов нет — по решению выше
 Г OpenAPI из схем роутов (из прошлого промпта), 10 минут
 ```
+
+## 11 — Commit 17: application log and audit events (2026-12-08, commit 17)
+
+_Gloss: a `Logger` port in shared/core with a pino child implementation and a NullLogger; one line
+per business event with `event: <module>.<what>` and ids only; warn-level security events in the
+error handler; `x-request-id` on every response; player context on the request log; quiet polling
+routes; pino redaction and a secret masker with tests; DECISIONS and README lines about the log._
+
+```text
+коммит 17, feat(api): прикладной лог и аудит-события, бокс 20 минут, после коммита 16 и до опционального яруса. новых зависимостей нет, контракт не меняется, boundaries: application и domain не импортируют pino и fastify — только порт.
+
+1 порт Logger в shared/core: info(event, fields), warn(event, fields), error(event, fields); реализация над pino child в проводке модулей; в тестах NullLogger. правило в CLAUDE.md: каждое бизнес-событие — одна строка с полем event в формате <module>.<что_произошло> и идентификаторами, без тел запросов и без секретов
+2 события: reservation.created { reservationId, offerId, playerId, qty }, reservation.refused { offerId, playerId, code }, reservation.released { offerId, released, reason: sweep | retry }, payment.created { paymentId, reservationId, created }, webhook.received { eventId, paymentId, status }, webhook.applied { eventId, paymentId, outcome, duplicate }, webhook.rejected { eventId, paymentId, code }, auth.login { playerId } и auth.login_failed { username } на уровне warn, admin.offer_created { offerId, playerId }
+3 события безопасности в обработчике ошибок: для HttpError со статусом 401 и 403 и для кода INVALID_SIGNATURE — warn с { code, method, url, ip, reqId }; остальные 4xx как сейчас, без лога
+4 заголовок x-request-id на каждом ответе из request.id (onRequest-хук рядом с X-Server-Time); в тело ошибки не добавлять
+5 контекст игрока: после успешного requireSession request.log = request.log.child({ playerId }) — это документированный способ Fastify, eslint-disable с причиной, если линт ругается на присваивание
+6 шум опросов: logLevel: 'warn' на GET /api/offers, /api/offers/:id, /api/games, /api/me/reservations, /api/payments/:id, /api/me/purchases — записи и ошибки по-прежнему info и выше; альтернативно disableRequestLogging и собственный onResponse только для не-GET и статусов ≥ 400 — выбери одно и запиши в CLAUDE.md
+7 redact в опциях pino: req.headers.cookie, req.headers['x-signature'] (или как называется заголовок подписи в contracts), res.headers['set-cookie']; в loggable() маскировать значения SESSION_SECRET, WEBHOOK_SECRET и пароль из DATABASE_URL, если они встречаются в message или stack; unit-тест на маску
+8 тесты: unit на маску секретов; интеграционный — после settle в лог-транспорте (pino destination в массив) есть webhook.applied с outcome order_created и x-request-id в ответе; 401 на вебхуке даёт warn
+9 DECISIONS: заменить фразу «pino request logs with a request id are enough» на короткий абзац, что логируется (транспорт, бизнес-события, безопасность), что редактируется и почему нет метрик и трейсинга; README: одна строка «что смотреть в логе api во время демо»
+```
+
+## 12 — Publication to GitHub (2026-12-08, received during commit 15, executed after the last commit; logged here because no commit follows the publication)
+
+_Gloss: pre-flight checks (clean tree, ordered history, no secrets or build output tracked, green gate),
+`gh auth status`, `gh repo create dropvault-lite --public … --push`, an annotated `submission` tag,
+a reviewer-style check from a fresh clone (compose from a clean volume, curl scenario, npm ci and
+npm test), README and the five brief files visible through the GitHub API, a final report; nothing
+committed afterwards without the user's word. History untouched: no amend, rebase, squash or force push._
+
+```text
+финальный шаг, после последнего коммита: публикация на GitHub. историю не трогать: никаких amend, rebase, squash, force push. если что-то нужно поправить после push — новый коммит и обычный push.
+
+1 предполётная проверка в рабочей папке: git status чистый; git log --oneline показывает все коммиты по порядку; git ls-files не содержит .env, *.log, dist, node_modules; grep по репозиторию на SESSION_SECRET= и WEBHOOK_SECRET= находит только .env.example и docker-compose.yml с демо-значениями; полный gate зелёный. любое расхождение — остановись и покажи, не чини молча
+2 gh auth status; если не авторизован — остановись и попроси меня выполнить gh auth login, сам ничего не вводи
+3 gh repo create dropvault-lite --public --source . --remote origin --description "DropVault Lite — limited in-game offer drops: Fastify + Prisma + Postgres, React + RTK Query. Built with Claude Code" --push. ветка main должна стать default. если имя занято — dropvault-lite-2 и скажи об этом
+4 тег на сдаваемое состояние: git tag -a submission -m "hand-in 2026-12-08" на последнем коммите, git push origin submission
+5 проверка с чистого клона, как сделает ревьюер: в пустой временной папке git clone <url>, затем docker compose up --build с чистого тома (это новый проект compose, перед этим docker compose down -v в рабочей папке, чтобы порты были свободны); дождаться healthy; curl /api/health, /api/ready, /api/offers; логин alice через curl, бронь, платёж, settle, повторная доставка → duplicate; затем в том же клоне npm ci && npm test (Node 22 или новее, какая есть); после проверки docker compose down -v и удалить временную папку
+6 открыть страницу репозитория через gh repo view --web не нужно; проверь через gh api, что README рендерится (repos/<owner>/dropvault-lite/readme отвечает 200), что видно 5 файлов брифа: README.md, DECISIONS.md, AI_LOG.md, CLAUDE.md, docs/PLAN.md, и что репозиторий public
+7 итоговый отчёт одним блоком: ссылка на репозиторий, хэш последнего коммита и тег, число коммитов, число тестов и проб, результат проверки с чистого клона по шагам (что прошло, что нет), версия Node, на которой гонялись тесты. ничего не коммитить после этого отчёта без моего слова
+```

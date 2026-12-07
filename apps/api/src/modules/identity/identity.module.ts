@@ -1,6 +1,7 @@
 import { InMemoryTtlCache } from '../../shared/cache/in-memory-ttl.cache.js';
 import type { ConfigService } from '../../shared/config/config.service.js';
 import type { Clock } from '../../shared/core/clock.interface.js';
+import type { Logger } from '../../shared/core/logger.interface.js';
 import type { PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
 import { createSessionGuards, type SessionGuards } from '../../shared/http/session.js';
@@ -22,10 +23,12 @@ export function createIdentityModule({
   prisma,
   config,
   clock,
+  logger,
 }: {
   prisma: PrismaClient;
   config: ConfigService;
   clock: Clock;
+  logger: Logger;
 }): IdentityModule {
   const authService = new AuthService(
     new PrismaPlayerRepository(prisma),
@@ -33,6 +36,7 @@ export function createIdentityModule({
       ttlMs: SESSION_CACHE_TTL_MS,
       maxEntries: SESSION_CACHE_MAX_ENTRIES,
     }),
+    logger,
   );
   const guards = createSessionGuards((playerId) => authService.resolveSession(playerId));
   const cookie = {

@@ -8,6 +8,7 @@ import type {
 import type { Clock } from '../../../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
 import { InvariantViolation } from '../../../../shared/core/invariant-violation.js';
+import type { Logger } from '../../../../shared/core/logger.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   type CheckoutError,
@@ -25,6 +26,7 @@ export interface WebhookServiceDependencies {
   readonly ids: IdGenerator;
   readonly uow: UnitOfWork;
   readonly signer: WebhookSigner;
+  readonly logger: Logger;
 }
 
 // Transition results are unwrapped here: the payment was just read as pending under FOR UPDATE,
@@ -62,14 +64,18 @@ export class WebhookService {
     return 'order_created';
   }
 
-  handle(
+  async handle(
     event: WebhookEvent,
     signature: string | undefined,
   ): Promise<Result<WebhookResult, CheckoutError>> {
-    if (!this.deps.signer.isValid(event, signature))
-      return Promise.resolve(err(invalidSignature()));
+    const ids = { eventId: event.eventId, paymentId: event.paymentId };
+    this.deps.logger.info('webhook.received', { ...ids, status: event.status });
+    if (!this.deps.signer.isValid(event, signature)) {
+      this.deps.logger.warn('webhook.rejected', { ...ids, code: 'INVALID_SIGNATURE' });
+      return err(invalidSignature());
+    }
     const now = this.deps.clock.now();
-    return this.deps.uow.run<WebhookResult, CheckoutError>(async (tx) => {
+    const result = await this.deps.uow.run<WebhookResult, CheckoutError>(async (tx) => {
       const payment = await tx.payments.lockById(event.paymentId);
       if (payment === null) return err(paymentNotFound());
 
@@ -90,5 +96,15 @@ export class WebhookService {
       await tx.inbox.setOutcome(event.eventId, outcome);
       return ok({ outcome, duplicate: false });
     });
+    if (result.ok) {
+      this.deps.logger.info('webhook.applied', {
+        ...ids,
+        outcome: result.value.outcome,
+        duplicate: result.value.duplicate,
+      });
+    } else {
+      this.deps.logger.warn('webhook.rejected', { ...ids, code: result.error.code });
+    }
+    return result;
   }
 }

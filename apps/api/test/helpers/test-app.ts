@@ -29,6 +29,7 @@ export interface TestContextOptions {
   readonly start?: Date;
   readonly env?: Readonly<Record<string, string>>;
   readonly prisma?: PrismaClientOptions;
+  readonly loggerStream?: NodeJS.WritableStream;
 }
 
 export async function createTestContext(
@@ -44,6 +45,7 @@ export async function createTestContext(
     ids: new RandomIdGenerator(),
     prisma,
     startSweeper: false,
+    ...(options.loggerStream !== undefined && { loggerStream: options.loggerStream }),
   });
   await modules.app.ready();
   return { app: modules.app, modules, clock, prisma, config };

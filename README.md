@@ -3,10 +3,8 @@
 A small store for limited in-game offer drops: fixed units, a set opening time, 1–3 units reserved
 for a short window (5 minutes by default), and a purchase that completes only when the mock payment
 provider confirms it through a webhook. First to pay inside the window wins; a late confirmation
-sells nothing and is marked `refund_required`.
-
-Stack: Fastify 5 + Prisma 7 + PostgreSQL 17, Vite + React 19 + RTK Query, zod contracts shared by
-both. Built with Claude Code (see `AI_LOG.md`, `DECISIONS.md`, `CLAUDE.md`).
+sells nothing and is marked `refund_required`. Stack: Fastify 5 + Prisma 7 + PostgreSQL 17, Vite +
+React 19 + RTK Query, shared zod contracts. Built with Claude Code (`AI_LOG.md`, `DECISIONS.md`, `CLAUDE.md`).
 
 ## Run it
 
@@ -16,8 +14,10 @@ docker compose up --build
 
 Then open http://localhost:8080. The api container migrates, seeds (2 players, 2 games, 40 offers,
 one opening 2 minutes after start) and serves on :3000; nginx serves the SPA and proxies `/api`.
-`GET /api/health` is liveness (process up), `GET /api/ready` is readiness (database answers) and the probe compose waits on. A second start with the saved volume does
-not reseed; for a fresh demo run `docker compose down -v && docker compose up --build`.
+`GET /api/health` is liveness (process up), `GET /api/ready` is readiness (database answers) and the probe compose waits on.
+`docker compose logs -f api` shows one `event` line per step (`reservation.created`, `payment.created`,
+`webhook.applied` with `duplicate: true` on a repeat, `security.rejected`). A restart with the saved
+volume does not reseed; for a fresh demo run `docker compose down -v && docker compose up --build`.
 
 ## Test logins
 
@@ -34,9 +34,9 @@ npm install
 npm test
 ```
 
-Needs Node 22+. Unit tests plus integration tests against the `dropvault_test` database, created by
-the compose init script the first time the `db` volume is created and migrated by the test setup; if
-the volume predates it, run `docker compose down -v` or create the database by hand. The two tests the brief requires: `apps/api/test/reservations.test.ts` (R18: 200 parallel
+Needs Node 22+. Unit tests plus integration tests against `dropvault_test`, created by the compose
+init script when the `db` volume is first created and migrated by the test setup; if the volume
+predates it, run `docker compose down -v` or create the database by hand. The two tests the brief requires: `apps/api/test/reservations.test.ts` (R18: 200 parallel
 players on 20 units → exactly 20) and `apps/api/test/checkout.test.ts` (R19: controlled clock,
 expiry, webhook delivered twice → one order). `npm run gate` adds lint, probes, prettier, typecheck.
 
@@ -48,8 +48,8 @@ npm install
 npm run dev
 ```
 
-`npm run dev` migrates and seeds, then starts the api on :3000 and Vite on :5173 with `/api`
-proxied. Variables come from `.env` (copy `.env.example`).
+`npm run dev` migrates, seeds, starts the api on :3000 and Vite on :5173 (`/api` proxied); variables
+come from `.env` (copy `.env.example`).
 
 ## Optional items (brief §6)
 

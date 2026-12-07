@@ -4,18 +4,16 @@ The three decisions the brief asks for, caching, and the AI workflow; paths poin
 
 ## 1. Inventory and concurrency
 
-Options: (a) one atomic conditional `UPDATE` with the invariant in `WHERE`; (b) `SELECT … FOR
-UPDATE` and a check in code; (c) an optimistic `version` column with retry; (d) a Redis Lua script.
+Options: (a) a conditional `UPDATE` with the invariant in `WHERE`; (b) `SELECT … FOR UPDATE` and a
+check in code; (c) an optimistic `version` column with retry; (d) a Redis Lua script.
 
-Choice: (a). `offer_inventory` holds `stock_total`, `stock_reserved`, `stock_sold`. A reservation
-is `INSERT reservations` followed by
-`UPDATE offer_inventory … WHERE opens_at <= $now AND stock_reserved + stock_sold + $qty <= stock_total`;
-zero affected rows means sold out (or not open yet, read once afterwards only to name the reason).
+Choice: (a). `offer_inventory` holds `stock_total`, `stock_reserved`, `stock_sold`. A reservation is
+`INSERT reservations` then `UPDATE offer_inventory … WHERE opens_at <= $now AND stock_reserved +
+stock_sold + $qty <= stock_total`; zero rows means sold out (or not open, read once to name it).
 Under READ COMMITTED Postgres re-evaluates the `WHERE` on the newest row version after the lock
-wait, so 200 concurrent requests serialize on one row and exactly 20 pass. `CHECK` constraints
-(`stock_reserved >= 0`, `stock_sold >= 0`, `stock_reserved + stock_sold <= stock_total`) are the
-last line of defence; a partial unique index allows one active reservation per player and offer.
-Lock order everywhere: `payments → reservations → offer_inventory`.
+wait, so 200 concurrent requests serialize on one row and exactly 20 pass. `CHECK` constraints on
+the counters are the last line of defence; a partial unique index allows one active reservation per
+player and offer. Lock order everywhere: `payments → reservations → offer_inventory`.
 Code: `apps/api/src/modules/inventory/infrastructure/repositories/reservation.repository.ts`,
 migration `apps/api/prisma/migrations/*_init`.
 
@@ -26,25 +24,22 @@ Trade-off: one hot row per offer (fine for pooled stock); losers pay an `INSERT`
 Options: (a) per-reservation timers or Redis TTL; (b) a periodic sweeper; (c) releasing inside the
 reserve transaction; (d) a sweeper plus release on demand in its own transaction.
 
-Choice: (d). State is `status` + `expires_at` on the row; nothing is scheduled per reservation.
-One SQL statement `releaseExpired(now, offerId?)` flips expired active rows and returns their
-units (`stock_reserved -= qty`, re-checked with `stock_reserved >= qty`). A `setInterval` sweeper
-runs it for all offers every `SWEEP_INTERVAL_SECONDS`; the reserve service runs it for one offer
-only after `SOLD_OUT` / `ALREADY_RESERVED`, in a separate short transaction, and retries once if
-something was released. It is deliberately not inside the reserve transaction: a `SOLD_OUT`
-rollback would undo the release and every loser would take the hot row twice. Time comes from a
-`Clock` port, so the tests advance a fake clock and call the function; the interval never starts
-in tests. The SPA computes `active | expired` from `expiresAt` and the server clock, then re-reads
-the cache; the server stays the judge on every write.
+Choice: (d). State is `status` + `expires_at` on the row; nothing is scheduled per reservation. One
+SQL statement `releaseExpired(now, offerId?)` flips expired active rows and returns their units
+(`stock_reserved -= qty`, re-checked with `stock_reserved >= qty`). A `setInterval` sweeper runs it
+for all offers every `SWEEP_INTERVAL_SECONDS`; the reserve service runs it for one offer only after
+`SOLD_OUT` / `ALREADY_RESERVED`, in a separate short transaction, and retries once if something was
+released — not inside the reserve transaction, where a `SOLD_OUT` rollback would undo the release
+and every loser would take the hot row twice. Time comes from a `Clock` port, so tests advance a fake
+clock; the SPA computes `active | expired` the same way and re-reads the cache; the server judges.
 Code: `apps/api/src/modules/inventory/application/services/reservation.service.ts`,
 `.../infrastructure/schedulers/expiry.scheduler.ts`, `apps/web/src/shared/time/status.ts`.
 
-Trade-off: availability may lag by one sweep interval; losers pay one extra short transaction.
+Trade-off: availability may lag by one sweep interval; a loser pays one extra short transaction.
 
 ## 3. Webhooks
 
 Options for idempotency: (a) an inbox keyed by `eventId`; (b) a payment status check only; (c) both.
-
 Choice: (c), in this order: verify the HMAC-SHA256 signature over `eventId.paymentId.status`
 before any transaction; then `SELECT … FROM payments WHERE id = $p FOR UPDATE` (an unknown payment
 is a 404 before anything is written); then `INSERT webhook_inbox … ON CONFLICT (event_id) DO
@@ -52,11 +47,11 @@ NOTHING` — a conflict returns the stored outcome with `duplicate: true`; then 
 outcome is stored. `succeeded` converts the reservation (`status = 'active' AND expires_at > $now`)
 and creates the order; `failed` cancels it and returns the units at once.
 
-A `succeeded` webhook that arrives after the window ended and the units were resold: the
-conditional update of the reservation affects zero rows, so no order is created, the units are
-released if the sweeper had not done it yet, the payment becomes `refund_required` and the
-provider gets 200. Re-reserving on a late webhook would need a second reservation path and could
-break the stock invariant under contention; "first to pay inside the window wins" is the drop's contract.
+A `succeeded` webhook after the window ended and the units were resold: the conditional update of
+the reservation affects zero rows, so no order is created, the units are released if the sweeper
+had not done it yet, the payment becomes `refund_required` and the provider gets 200. Re-reserving
+would need a second reservation path and could break the stock invariant; "first to pay inside the
+window wins" is the drop's contract.
 Code: `apps/api/src/modules/checkout/application/services/webhook.service.ts`,
 `apps/api/test/checkout.test.ts` (R12, R13, R19).
 
@@ -75,6 +70,12 @@ Code: `apps/api/src/modules/checkout/application/services/webhook.service.ts`,
 - SPA cache lifetimes after the last subscriber leaves: games 600 s, offers 60 s, private 30 s,
   payment 0. Price: the catalogue can lag by one poll interval; stock itself never does.
 
+## Logging, and why no metrics or tracing
+
+Request lines carry `x-request-id`; every business step is one structured `event` line through a
+`Logger` port; 401 / 403 and bad signatures are `warn` security events; cookies, signatures and
+secrets are redacted. Metrics and tracing are out of the brief: one instance, the log answers "what happened".
+
 ## AI workflow
 
 Claude Code was the main development tool. `CLAUDE.md` holds the six invariants, the technical
@@ -91,10 +92,9 @@ aborted transaction — a 500 instead of the same payment twice. The review of c
 by reading the lock sequence (`AI_LOG.md`, prompt 5, item 4); commit 6 re-checks the payment after
 the reservation lock and the parallel-payment test in `apps/api/test/checkout.test.ts` pins it.
 
-Second, the SPA's 401 handling: a listener invalidated the `Session` tag — the very tag the
-rejected `auth/me` query still provided (RTK Query records `providesTags` on rejection too), so
-every anonymous load refetched `auth/me` in a loop at about 100 requests per second. Tests and the
-gate never saw it because no test started the whole application; the live run caught it in the
-Network tab and the api log. Commit 11 keeps `Session` out of the 401 invalidation, guards
-`sessionExpired` behind "not auth/me" and "a player is signed in"; `apps/web/src/app/store.spec.ts`
-asserts that a 401 from `me` starts no new request.
+Second, the SPA's 401 handling: a listener invalidated the `Session` tag — the very tag the rejected
+`auth/me` query still provided (RTK Query records `providesTags` on rejection too), so every anonymous
+load refetched `auth/me` in a loop at about 100 requests per second. Tests and the gate never saw it
+because no test started the whole application; the live run caught it in the Network tab and the api
+log. Commit 11 keeps `Session` out of the 401 invalidation and guards `sessionExpired` behind "not
+auth/me" and "a player is signed in"; `apps/web/src/app/store.spec.ts` pins it.

@@ -1,5 +1,6 @@
 import type { Clock } from '../../../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
+import type { Logger } from '../../../../shared/core/logger.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import type { TtlCache } from '../../../../shared/core/ttl-cache.interface.js';
 import {
@@ -23,6 +24,7 @@ export interface CatalogServiceDependencies {
   readonly offerList: OfferListReader;
   readonly games: GameRepository;
   readonly gamesCache: TtlCache<'all', readonly Game[]>;
+  readonly logger: Logger;
 }
 
 export class CatalogService {
@@ -46,12 +48,14 @@ export class CatalogService {
     return offer === null ? err(offerNotFound()) : ok(offer);
   }
 
-  async createOffer(newOffer: NewOffer): Promise<Result<Offer, CatalogError>> {
+  async createOffer(newOffer: NewOffer, actorId: string): Promise<Result<Offer, CatalogError>> {
     const created = await this.deps.offers.create({
       ...newOffer,
       id: this.deps.ids.next(),
       now: this.deps.clock.now(),
     });
-    return created === null ? err(gameNotFound()) : ok(created);
+    if (created === null) return err(gameNotFound());
+    this.deps.logger.info('admin.offer_created', { offerId: created.id, playerId: actorId });
+    return ok(created);
   }
 }

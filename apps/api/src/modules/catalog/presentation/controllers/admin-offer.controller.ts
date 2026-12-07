@@ -1,5 +1,5 @@
 import type { App, Controller } from '../../../../shared/http/app.types.js';
-import type { SessionGuards } from '../../../../shared/http/session.js';
+import { currentPlayer, type SessionGuards } from '../../../../shared/http/session.js';
 import { unwrap } from '../../../../shared/http/unwrap.js';
 import type { CatalogService } from '../../application/index.js';
 import { OfferDraftDto, OfferViewDto } from '../dto/offer.dto.js';
@@ -20,7 +20,9 @@ export class AdminOfferController implements Controller {
         schema: { body: OfferDraftDto.schema, response: { 201: OfferViewDto.schema } },
       },
       async (request, reply) => {
-        const offer = unwrap(await this.catalog.createOffer(toNewOffer(request.body)));
+        const offer = unwrap(
+          await this.catalog.createOffer(toNewOffer(request.body), currentPlayer(request).id),
+        );
         void reply.status(201);
         return toOfferView(offer);
       },

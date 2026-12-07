@@ -15,13 +15,18 @@ export class OfferController implements Controller {
   constructor(private readonly catalog: CatalogService) {}
 
   register(app: App): void {
-    app.get('/api/games', { schema: { response: { 200: GameListDto.schema } } }, async () =>
-      toGameList(await this.catalog.listGames()),
+    app.get(
+      '/api/games',
+      { logLevel: 'warn', schema: { response: { 200: GameListDto.schema } } },
+      async () => toGameList(await this.catalog.listGames()),
     );
 
     app.get(
       '/api/offers',
-      { schema: { querystring: OfferQueryDto.schema, response: { 200: OfferListDto.schema } } },
+      {
+        logLevel: 'warn',
+        schema: { querystring: OfferQueryDto.schema, response: { 200: OfferListDto.schema } },
+      },
       async (request) => {
         const query = toOfferListQuery(request.query);
         return toOfferList(await this.catalog.listOffers(query), query);
@@ -30,7 +35,10 @@ export class OfferController implements Controller {
 
     app.get(
       '/api/offers/:id',
-      { schema: { params: OfferIdParamsDto.schema, response: { 200: OfferViewDto.schema } } },
+      {
+        logLevel: 'warn',
+        schema: { params: OfferIdParamsDto.schema, response: { 200: OfferViewDto.schema } },
+      },
       async (request) => toOfferView(unwrap(await this.catalog.getOffer(request.params.id))),
     );
   }

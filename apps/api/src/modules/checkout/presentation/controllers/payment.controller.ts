@@ -35,6 +35,7 @@ export class PaymentController implements Controller {
     app.get(
       '/api/payments/:id',
       {
+        logLevel: 'warn',
         preValidation: this.guards.requireSession,
         schema: { params: PaymentIdParamsDto.schema, response: { 200: PaymentViewDto.schema } },
       },

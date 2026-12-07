@@ -14,6 +14,7 @@ export class PurchaseController implements Controller {
     app.get(
       '/api/me/purchases',
       {
+        logLevel: 'warn',
         preValidation: this.guards.requireSession,
         schema: { response: { 200: PurchaseListDto.schema } },
       },

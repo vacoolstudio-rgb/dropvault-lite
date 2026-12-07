@@ -29,6 +29,7 @@ If a change does not hold all six: stop and say so. Do not work around it.
 - **Lock order**: `payments → reservations → offer_inventory`. A transaction never acquires these locks in another order; returning to an earlier table without taking a new lock is fine (creating a payment re-checks `payments` after locking the reservation).
 - **UnitOfWork** commits on `Ok` and rolls back on `Err`. Services return `Result<T, E>`; they do not throw. A throw is a bug and maps to 500.
 - **Pool settings** (`max`, `idleTimeoutMillis`) go to the pg adapter as options, never as `DATABASE_URL` query parameters.
+- **Logging**: services log through the `Logger` port in `shared/core` (pino child per module in the wiring, `NullLogger` in tests); domain and application never import pino or fastify. Every business event is one line with `event: <module>.<what_happened>` and identifiers only — never request bodies, never secrets. Security events (401, 403, bad webhook signature) are `warn` lines from the error handler with code, method, url, ip and reqId; other 4xx are not logged. Polling routes (`GET /api/offers`, `/api/offers/:id`, `/api/games`, `/api/me/reservations`, `/api/payments/:id`, `/api/me/purchases`) run at `logLevel: 'warn'` so request logs stay readable during a demo; writes and errors stay at info and above. Pino redacts `req.headers.cookie`, the signature header and `res.headers["set-cookie"]`; 5xx log lines pass through a secret masker (session and webhook secrets, the database password). Every response carries `x-request-id`.
 
 ## 3. Structure
 

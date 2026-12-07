@@ -1,5 +1,6 @@
 import type { Clock } from '../../../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
+import type { Logger } from '../../../../shared/core/logger.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   type CheckoutError,
@@ -19,6 +20,7 @@ export interface PaymentServiceDependencies {
   readonly uow: UnitOfWork;
   readonly payments: PaymentRepository;
   readonly orders: OrderRepository;
+  readonly logger: Logger;
 }
 
 export interface PaymentCreation {
@@ -38,9 +40,12 @@ export class PaymentService {
   // One payment per reservation; a repeated or concurrent call returns the existing one (R9).
   // Lock order: payments (by reservation) -> reservations -> payments again. The second look
   // after the reservation lock is what makes two parallel clicks converge on one row.
-  create(playerId: string, reservationId: string): Promise<Result<PaymentCreation, CheckoutError>> {
+  async create(
+    playerId: string,
+    reservationId: string,
+  ): Promise<Result<PaymentCreation, CheckoutError>> {
     const now = this.deps.clock.now();
-    return this.deps.uow.run<PaymentCreation, CheckoutError>(async (tx) => {
+    const result = await this.deps.uow.run<PaymentCreation, CheckoutError>(async (tx) => {
       const existing = await tx.payments.lockByReservation(reservationId);
       if (existing !== null)
         return existing.playerId === playerId
@@ -69,6 +74,14 @@ export class PaymentService {
       await tx.payments.insert(payment);
       return ok({ payment, created: true });
     });
+    if (result.ok) {
+      this.deps.logger.info('payment.created', {
+        paymentId: result.value.payment.id,
+        reservationId,
+        created: result.value.created,
+      });
+    }
+    return result;
   }
 
   // Another player's payment is reported as missing (R17).
