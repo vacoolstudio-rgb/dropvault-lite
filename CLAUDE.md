@@ -25,8 +25,8 @@ If a change does not hold all six: stop and say so. Do not work around it.
 - **Stock changes** only by a conditional `UPDATE` that re-checks the invariant in `WHERE` (`... AND stock_reserved + stock_sold + $qty <= stock_total`) and inspects the affected row count. No read-then-write of counters in code.
 - **Raw SQL** only as tagged templates (`$queryRaw\`…\``, `$executeRaw\`…\``). Never `$queryRawUnsafe`, never string concatenation.
 - **Money** in integer minor units (`price_minor`, `amount_minor`) plus an ISO-4217 currency code. No floats.
-- **Isolation**: `READ COMMITTED` is set explicitly on every transaction, never assumed.
-- **Lock order**: `payments → reservations → offer_inventory`. A transaction never touches these tables in another order.
+- **Isolation**: `READ COMMITTED` is set explicitly on every transaction (the `TransactionRunner` and the seed alike), never assumed.
+- **Lock order**: `payments → reservations → offer_inventory`. A transaction never acquires these locks in another order; returning to an earlier table without taking a new lock is fine (creating a payment re-checks `payments` after locking the reservation).
 - **UnitOfWork** commits on `Ok` and rolls back on `Err`. Services return `Result<T, E>`; they do not throw. A throw is a bug and maps to 500.
 - **Pool settings** (`max`, `idleTimeoutMillis`) go to the pg adapter as options, never as `DATABASE_URL` query parameters.
 
@@ -62,7 +62,7 @@ apps/api/src/
                        zod-dto.ts, session.ts
     security/          password-hash.ts
   seed/, seed.ts       idempotent seed (process entry + function)
-apps/web/src/          app/ (store, api, router, server-clock), pages/, components/, features/<module>/
+apps/web/src/          app/ (store, router, shell, hooks), shared/{api,time,ui}/, features/<auth|catalog|reservations|checkout|orders|admin>/
 packages/contracts/    zod schemas, inferred types, error codes — used by api and web
 ```
 
@@ -129,9 +129,9 @@ Rules turned off or relaxed (decided in commit 1):
 | `no-restricted-syntax`, `no-restricted-properties` (time rules) | off in `shared/clock/system.clock.ts`, `web/app/server-clock.ts`, `eslint.config.js` | the two clock sources are the only wall-clock readers; the config file contains the selectors themselves                                   |
 | all type-aware rules                                            | off in `*.js`, `*.mjs`, `*.cjs` and `*.probe.ts`                                     | those files are in no tsconfig on purpose (tool scripts; probes must not compile into dist)                                                |
 
-Per-line disables present in commit 1, each with its reason in place: `unicorn/prefer-spread` in `web/app/store.ts` (RTK middleware tuple survives only `concat`), `@typescript-eslint/no-invalid-void-type` in `web/app/api.ts` (RTK Query's "no argument" contract is `void`), `import-x/default` in `eslint.config.js` (CJS plugin), `no-console` in `api/main.ts` (the logger is configured from the env that failed to parse).
+Per-line disables, each with its reason in place: `unicorn/prefer-spread` in `apps/web/src/app/store.ts` (RTK middleware tuple survives only `concat`), `@typescript-eslint/no-invalid-void-type` in the `*.api.ts` files (RTK Query's "no argument" contract is `void`), `unicorn/prefer-await` in `apps/web/src/app/router.tsx` (the agreed `React.lazy` shape), `import-x/default` in `eslint.config.js` (CJS plugin), `no-console` in `apps/api/src/main.ts` (the logger is configured from the env that failed to parse), `@typescript-eslint/no-extraneous-class` in `shared/http/zod-dto.ts` (a class that carries a schema), `sonarjs/no-hardcoded-passwords` in `seed/run-seed.ts` (the documented demo password).
 
-**Boundaries proof.** `*.probe.ts` files sit inside the layer folders and contain deliberately forbidden imports; `*.allowed.probe.ts` are their targets and positive controls. They are excluded from every tsconfig and from `npm run lint`. `npm run lint:probes` lints them with `eslint.probes.config.js` and passes only if every probe is rejected by `boundaries/dependencies` and nothing else, and every control is clean. If a probe passes, the rule is broken and the gate is red.
+**Boundaries proof.** `*.probe.ts` files sit inside the layer folders and contain deliberately forbidden imports (layer, cross-module, `shared/db`, external packages, `node:crypto`); `*.allowed.probe.ts` are their targets and positive controls. They are excluded from every tsconfig and from `npm run lint`. `npm run lint:probes` lints them with `eslint.probes.config.js` and passes only if every probe is rejected by `boundaries/dependencies`, `boundaries/external` or `no-restricted-imports` and nothing else, and every control is clean. If a probe passes, the rule is broken and the gate is red.
 
 ## 5. Env
 

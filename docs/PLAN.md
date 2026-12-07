@@ -56,23 +56,23 @@ Error body everywhere: `{ "error": { "code": "SOLD_OUT", "message": "…", "deta
 | POST   | /api/admin/offers         | `{gameId,name,category,priceMinor,currency,opensAt,stockTotal,perPlayerLimit?}` | 201 `OfferView`                                      | 400, 401, 403 `FORBIDDEN`                                                                                    |
 | GET    | /api/admin/orders         | `page, pageSize`                                                                | 200 `{items:[AdminOrderView], total}`                | 401, 403                                                                                                     |
 
-Views: `OfferView {id, gameId, gameName, name, category, priceMinor, currency, opensAt, stockTotal, available, perPlayerLimit}` (available = total − reserved − sold);
+Views: `OfferView {id, gameId, gameName, name, category, priceMinor, currency, opensAt, stockTotal, stockReserved, available, perPlayerLimit}` (available = total − reserved − sold);
 `ReservationView {id, offerId, qty, status, expiresAt, createdAt}`; `PaymentView {id, reservationId, offerId, qty, amountMinor, currency, status, orderId?, createdAt}`;
 `PurchaseView {paymentId, orderId?, offerName, qty, amountMinor, currency, status, createdAt}`; `AdminOrderView {id, playerUsername, offerName, qty, amountMinor, currency, createdAt}`.
-Pagination: `page` 1-based, `pageSize` default 20, max 50. All ids are UUID strings; timestamps ISO-8601 UTC. Payment status ∈ `pending | succeeded | failed | refund_required`.
+Pagination: `page` 1-based (max 100), `pageSize` default 20, max 50. All ids are UUID strings; timestamps ISO-8601 UTC. Payment status ∈ `pending | succeeded | failed | refund_required`. An invalid id in the path is 404 `NOT_FOUND`; a database outage is 503 `SERVICE_UNAVAILABLE`.
 
 ## 3. Database (Prisma schema + hand-written SQL in the same migration)
 
 ```
-players          id uuid pk, username text unique, password_hash text, role text CHECK (role IN ('player','admin')), created_at timestamptz
+players          id uuid pk, username text unique, password_hash text, role enum PlayerRole, created_at timestamptz
 games            id uuid pk, name text unique
-offers           id uuid pk, game_id fk, name text, category text CHECK (IN ('currency_pack','skin','bundle')),
+offers           id uuid pk, game_id fk, name text, category enum OfferCategory,
                  price_minor int CHECK (>= 0), currency char(3), opens_at timestamptz, created_at timestamptz
 offer_inventory  offer_id pk fk, stock_total int, stock_reserved int default 0, stock_sold int default 0, per_player_limit int null
 reservations     id uuid pk, offer_id fk, player_id fk, qty int CHECK (BETWEEN 1 AND 3),
-                 status text CHECK (IN ('active','expired','converted','cancelled')), expires_at timestamptz, created_at timestamptz
+                 status enum ReservationStatus, expires_at timestamptz, created_at timestamptz
 payments         id uuid pk, reservation_id fk unique, player_id fk, offer_id fk, qty int, amount_minor int, currency char(3),
-                 status text CHECK (IN ('pending','succeeded','failed','refund_required')), created_at, updated_at timestamptz
+                 status enum PaymentStatus, created_at, updated_at timestamptz
 orders           id uuid pk, payment_id fk unique, player_id fk, offer_id fk, qty int, amount_minor int, currency char(3), created_at timestamptz
 webhook_inbox    event_id text pk, payment_id fk, status text, outcome text, received_at timestamptz
 ```
@@ -87,9 +87,10 @@ CREATE INDEX offers_opens_at ON offers (opens_at);
 
 **Reserve transaction** (READ COMMITTED, `now` read once from Clock; statement order respects `reservations → offer_inventory`), no release of expired rows inside it:
 
-1. `INSERT reservations (status='active', expires_at = now + ttl)`; unique violation → Err `ALREADY_RESERVED`; FK violation on offer → Err `OFFER_NOT_FOUND`.
+0. `SELECT o.opens_at, i.per_player_limit FROM offers o JOIN offer_inventory i …` (no lock): none → Err `OFFER_NOT_FOUND`; `opens_at > now` → Err `OFFER_NOT_OPEN`. Fast refusals before any write, so a drop's opening second leaves no dead tuples; the conditional UPDATE below stays the only guard of stock and time.
+1. `INSERT reservations (status='active', expires_at = now + ttl)`; unique violation → Err `ALREADY_RESERVED`.
 2. if the offer has `per_player_limit`: `SELECT SUM(qty) WHERE player_id, offer_id AND (status='converted' OR (status='active' AND expires_at > now))`; `> limit` → Err `PLAYER_LIMIT_EXCEEDED`.
-3. `UPDATE offer_inventory i SET stock_reserved = i.stock_reserved + $qty FROM offers o WHERE o.id = i.offer_id AND i.offer_id = $o AND o.opens_at <= $now AND i.stock_reserved + i.stock_sold + $qty <= i.stock_total`; 0 rows → read offer + inventory once, only to name the cause: `opens_at > now` → Err `OFFER_NOT_OPEN`, else Err `SOLD_OUT`.
+3. `UPDATE offer_inventory i SET stock_reserved = i.stock_reserved + $qty FROM offers o WHERE o.id = i.offer_id AND i.offer_id = $o AND o.opens_at <= $now AND i.stock_reserved + i.stock_sold + $qty <= i.stock_total`; 0 rows → read `opens_at` once, only to name the cause: `opens_at > now` → Err `OFFER_NOT_OPEN`, else Err `SOLD_OUT`.
 
 **Retry flow** (application service, outside the transaction): if the result is `SOLD_OUT` or `ALREADY_RESERVED`, run `releaseExpired(now, offerId)` in its own short transaction; if it released anything, retry the reserve transaction once; return the second result, or the first one when nothing was released.
 
@@ -161,7 +162,12 @@ Cut order if late: 9 → R22 QR → R21 limit. Any cut is announced to the user 
 - D8 (commit 6) Checkout orchestration moved into application services over typed units of work; inventory offers the `ReservationFulfilment` port; `Payment`/`Order` are entities with transitions. Behaviour unchanged except the double-click fix: a second parallel `POST /api/payments` on one reservation now returns the same payment instead of 500 (re-check under the reservation lock; a unique violation afterwards is an invariant breach).
 - D10 (commit 13) Reserve refuses unknown and not-yet-open offers before the INSERT (no dead tuples at the opening second); the conditional UPDATE remains the only guard of stock and time. The inbox refuses an `eventId` reused for another payment with 409 `WEBHOOK_EVENT_MISMATCH`. `POST /api/payments` answers 201 on creation and 200 on the idempotent repeat. `GET /api/ready` (SELECT 1 under 1 s) is the compose healthcheck; `/api/health` stays liveness. P2028 is a 500, not a 503. Deadlocks and serialization failures are retried once. Codes `RESERVATION_NOT_FOUND` and `GAME_NOT_FOUND` replace the generic `NOT_FOUND` for domain lookups.
 - D9 (fix(db)) Transactions carry explicit `maxWait`/`timeout` 10 s; database unreachable/lost/saturated (P1001, P1002, P1008, P1017, P2024, P2028, connection error texts) answers 503 `SERVICE_UNAVAILABLE`; `releaseExpired` re-checks `stock_reserved >= q` in WHERE and treats a short update as an invariant breach; payments index `(player_id, created_at DESC, id DESC)`, CHECKs on payment and order amounts and qty, `offer_inventory` fillfactor 70; `page` ≤ 100. `GET /api/health` is a liveness probe (process up), not readiness.
-- Known limitations: the sweeper runs without LIMIT — batch it with `FOR UPDATE SKIP LOCKED` at thousands of active reservations; one api instance is assumed (sweeper and seed are not multi-instance safe); the admin orders list takes `total` and rows in two snapshots; primary keys are UUID v4 — switch to v7 through `IdGenerator` when the tables grow; `ILIKE` search has no `pg_trgm` index; the webhook delivery log on the pay and payment pages lives in page memory and is gone after a reload; logout clears the cookie in the browser but does not revoke it server-side until `SESSION_TTL_HOURS` pass (no session table by design); resolved sessions are cached in process for 30 s, so a deleted or demoted player is accepted for up to 30 s after the change (logout evicts the entry at once); `webhook_inbox(payment_id)` has no index because nothing reads the inbox by payment. The session cookie is not `Secure` because compose serves http; set it behind an https proxy. The webhook inbox is keyed by `eventId` alone, so a duplicate `eventId` sent for a different payment returns the first payment's outcome (the mock provider derives `eventId` from the payment id, so it cannot happen there). `Order.refundRequired` was not introduced: D3/R13 record no order for a late success, so there is nothing to persist; a refund record would need an `orders.status` column.
+- Known limitations (one list):
+  - No rate limiting: a per-IP limiter collides with the 200-parallel test (one IP behind the docker bridge); the plan when needed is `@fastify/rate-limit` on login by ip+username and on reserve by player.
+  - Logout clears the cookie in the browser but does not revoke it server-side until `SESSION_TTL_HOURS` pass (no session table by design); resolved sessions are cached in process for 30 s, so a deleted or demoted player is accepted for up to 30 s (logout evicts the entry at once).
+  - The sweeper runs without LIMIT — batch it with `FOR UPDATE SKIP LOCKED` at thousands of active reservations; one api instance is assumed (sweeper, seed and the in-process caches are not multi-instance safe).
+  - The admin orders list takes `total` and rows in two snapshots; primary keys are UUID v4 (v7 through `IdGenerator` when the tables grow); `ILIKE` search has no `pg_trgm` index; `webhook_inbox(payment_id)` has no index because nothing reads the inbox by payment.
+  - The session cookie is `Secure` only when `COOKIE_SECURE=true` (compose serves plain http); the webhook delivery log on the pay and payment pages lives in page memory and is gone after a reload; `Order.refundRequired` was not introduced because D3/R13 record no order for a late success.
 - D6 (commit 2) `overrides: { "@prisma/config": { "effect": "3.22.6" } }` lifts `effect` past GHSA-7589-6fvf-x4pw (ReDoS); `@prisma/config` pins 3.20.0. Audit stays clean.
 - Tests use `DATABASE_URL_TEST` (default: the compose `dropvault_test` database); it is a test-runner setting, not one of the app's 9 variables. `vitest` global setup runs `prisma migrate deploy` against it.
 
@@ -169,4 +175,4 @@ Cut order if late: 9 → R22 QR → R21 limit. Any cut is announced to the user 
 - Session: signed httpOnly cookie `sid` holding the player id (`@fastify/cookie`, `SESSION_SECRET`), SameSite=Lax.
 - Docker images: `postgres:17-alpine`, `node:26-alpine` (matches local 26.9.0), `nginx:alpine` serving `apps/web/dist` with `try_files $uri /index.html` for SPA routes and `proxy_pass` of `/api/` to the api container.
 - Seed `opensAt` values are relative to seed time (Clock), so one drop opens 2 minutes after `docker compose up`.
-- SPA routes: `/login`, `/offers`, `/offers/:id`, `/reservations/:id`, `/pay/:paymentId`, `/payments/:id`, `/me/purchases`, `/admin`.
+- SPA routes: `/login`, `/offers`, `/offers/:id`, `/pay/:paymentId`, `/payments/:id`, `/me/purchases`, `/admin` (the live reservation is shown on the offer page, there is no `/reservations/:id` page).

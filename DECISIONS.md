@@ -37,10 +37,9 @@ rollback would undo the release and every loser would take the hot row twice. Ti
 in tests. The SPA computes `active | expired` from `expiresAt` and the server clock, then re-reads
 the cache; the server stays the judge on every write.
 Code: `apps/api/src/modules/inventory/application/services/reservation.service.ts`,
-`apps/api/src/modules/inventory/infrastructure/schedulers/expiry.scheduler.ts`,
-`apps/web/src/shared/time/status.ts`.
+`.../infrastructure/schedulers/expiry.scheduler.ts`, `apps/web/src/shared/time/status.ts`.
 
-Trade-off: displayed availability may lag by one sweep interval; losers pay one extra short transaction.
+Trade-off: availability may lag by one sweep interval; losers pay one extra short transaction.
 
 ## 3. Webhooks
 
@@ -63,18 +62,18 @@ Code: `apps/api/src/modules/checkout/application/services/webhook.service.ts`,
 
 ## Caching during a live drop
 
-- Never, enforced by `Cache-Control: no-store`: everything personal or transactional — session,
-  reservations, payments, purchases, admin orders, the webhook. Neither the browser nor a proxy keeps it.
+- Never, enforced by `Cache-Control: no-store`: everything personal or transactional (session,
+  reservations, payments, purchases, admin orders, the webhook); no browser or proxy keeps it.
 - Validated, never trusted stale: `GET /api/offers` and `/api/offers/:id` go out as
   `private, no-cache` with a weak ETag; a repeat with `If-None-Match` costs a 304 and no body, and
   a reservation changes the ETag because the counters are in the body. The Reserve button is never
   decided from a cached list, only by the conditional `UPDATE` on the server.
 - Cached briefly: `GET /api/games` is `public, max-age=60, stale-while-revalidate=300`; hashed SPA
-  bundles are `immutable` for a year and `index.html` is `no-cache` (nginx).
+  bundles are `immutable` for a year, `index.html` is `no-cache` (nginx).
 - In process, behind the `TtlCache` port on the `Clock`: resolved sessions for 30 s per player (a
   deleted or demoted player is accepted for up to 30 s, logout evicts at once), games for 60 s.
-- SPA cache lifetimes after the last subscriber leaves: games 600 s, offers 60 s, private data 30 s,
-  payment 0. The price: the catalogue can lag by one poll interval; stock itself never does.
+- SPA cache lifetimes after the last subscriber leaves: games 600 s, offers 60 s, private 30 s,
+  payment 0. Price: the catalogue can lag by one poll interval; stock itself never does.
 
 ## AI workflow
 
