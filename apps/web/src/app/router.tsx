@@ -37,13 +37,15 @@ export const router = createBrowserRouter([
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <Navigate to="/offers" replace /> },
-      { path: 'login', element: <LoginPage /> },
+      // errorElement here as well: a page failure keeps the shell (header) on screen
+      { index: true, element: <Navigate to="/offers" replace />, errorElement: <RouteError /> },
+      { path: 'login', element: <LoginPage />, errorElement: <RouteError /> },
       // The storefront is public; RequireAuth guards reservations, payments, purchases and admin.
-      { path: 'offers', element: <CatalogPage /> },
-      { path: 'offers/:id', element: <OfferPage /> },
+      { path: 'offers', element: <CatalogPage />, errorElement: <RouteError /> },
+      { path: 'offers/:id', element: <OfferPage />, errorElement: <RouteError /> },
       {
         element: <RequireAuth />,
+        errorElement: <RouteError />,
         children: [
           { path: 'pay/:paymentId', element: <PayPage /> },
           { path: 'payments/:id', element: <PaymentPage /> },
@@ -52,6 +54,7 @@ export const router = createBrowserRouter([
       },
       {
         element: <RequireAuth requiredRole="admin" />,
+        errorElement: <RouteError />,
         children: [{ path: 'admin', element: <AdminPage /> }],
       },
       { path: '*', element: <NotFoundPage /> },

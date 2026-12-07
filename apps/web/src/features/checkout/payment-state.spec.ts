@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { paymentPollMs } from './checkout.api.js';
-import {
-  isPaymentConfirmed,
-  isPaymentTerminal,
-  paymentLabel,
-  paymentTone,
-} from './payment-state.js';
+import { isPaymentConfirmed, paymentLabel, paymentTone } from './payment-state.js';
 
 describe('payment state', () => {
   it('confirms only succeeded', () => {
@@ -17,9 +12,8 @@ describe('payment state', () => {
   });
 
   it('polls once a second only while pending', () => {
-    expect(isPaymentTerminal('pending')).toBe(false);
-    expect(isPaymentTerminal('succeeded')).toBe(true);
     expect(paymentPollMs('pending')).toBe(1000);
+    expect(paymentPollMs('pending', 3 * 60_000)).toBe(5000);
     expect(paymentPollMs('succeeded')).toBe(0);
     expect(paymentPollMs('refund_required')).toBe(0);
     expect(paymentPollMs(undefined)).toBe(0);

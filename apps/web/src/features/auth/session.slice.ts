@@ -24,7 +24,12 @@ export const sessionSlice = createSlice({
         player: action.payload.player,
         resolved: true,
       }))
-      .addMatcher(authApi.endpoints.me.matchRejected, () => ({ player: null, resolved: true }))
+      // only a 401 means "not signed in"; a network failure on tab focus must not sign the player out
+      .addMatcher(authApi.endpoints.me.matchRejected, (state, action) =>
+        action.payload?.status === 401
+          ? { player: null, resolved: true }
+          : { ...state, resolved: true },
+      )
       .addMatcher(authApi.endpoints.login.matchFulfilled, (_state, action) => ({
         player: action.payload.player,
         resolved: true,

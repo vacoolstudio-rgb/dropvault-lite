@@ -35,6 +35,7 @@ function PurchaseItemView(props: PurchaseItemProps) {
         <span>{formatMoney(props.amountMinor, props.currency)}</span>
         <span className="muted">{formatDateTime(props.createdAt)}</span>
         <Link to={`/payments/${props.paymentId}`}>Payment</Link>
+        {props.status === 'pending' && <Link to={`/pay/${props.paymentId}`}>Continue payment</Link>}
       </div>
       {props.orderId !== null && (
         <div className="row">

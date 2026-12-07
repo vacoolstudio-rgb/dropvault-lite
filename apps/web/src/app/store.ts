@@ -1,6 +1,7 @@
 import { configureStore, createListenerMiddleware } from '@reduxjs/toolkit';
 import { setupListeners } from '@reduxjs/toolkit/query';
 
+import { authApi } from '../features/auth/auth.api.js';
 import { sessionSlice } from '../features/auth/session.slice.js';
 import { api, PRIVATE_DATA_TAGS } from '../shared/api/api.js';
 import { sessionExpired } from '../shared/api/session-events.js';
@@ -12,6 +13,13 @@ unauthorizedListener.startListening({
   actionCreator: sessionExpired,
   effect: (_action, { dispatch }) => {
     dispatch(api.util.invalidateTags([...PRIVATE_DATA_TAGS]));
+  },
+});
+// A passive expiry (me answers 401 on load or focus) must not leave the previous player's data cached.
+unauthorizedListener.startListening({
+  matcher: authApi.endpoints.me.matchRejected,
+  effect: (action, { dispatch }) => {
+    if (action.payload?.status === 401) dispatch(api.util.invalidateTags([...PRIVATE_DATA_TAGS]));
   },
 });
 

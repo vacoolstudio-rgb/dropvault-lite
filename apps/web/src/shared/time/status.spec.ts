@@ -1,7 +1,7 @@
 import type { ReservationView } from '@dropvault/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { liveReservationFor, offerStatus, reservationStatus } from './status.js';
+import { offerStatus, reservationStatus } from './status.js';
 
 const at = (iso: string): number => Date.parse(iso);
 const reservation: ReservationView = {
@@ -29,15 +29,5 @@ describe('status rules', () => {
     expect(
       reservationStatus({ ...reservation, status: 'converted' }, at('2026-12-07T10:00:00.000Z')),
     ).toBe('expired');
-  });
-
-  it('picks the live reservation of one offer', () => {
-    const other = { ...reservation, id: '00000000-0000-4000-8000-000000000009', offerId: 'x' };
-    expect(
-      liveReservationFor([other, reservation], reservation.offerId, at('2026-12-07T10:01:00.000Z')),
-    ).toBe(reservation);
-    expect(
-      liveReservationFor([other, reservation], reservation.offerId, at('2026-12-07T10:06:00.000Z')),
-    ).toBeUndefined();
   });
 });

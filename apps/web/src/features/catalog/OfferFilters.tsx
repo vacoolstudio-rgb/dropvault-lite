@@ -36,6 +36,12 @@ function OfferFiltersView({
 }: OfferFiltersProps) {
   // Local draft of the search box only; the URL (and the query) follow 300 ms after the last keystroke.
   const [draft, setDraft] = useState(q);
+  // Back / forward or the "Drops" link change q from outside: the box follows the URL.
+  const [lastQ, setLastQ] = useState(q);
+  if (q !== lastQ) {
+    setLastQ(q);
+    setDraft(q);
+  }
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const onDraft = useCallback(
@@ -84,7 +90,7 @@ function OfferFiltersView({
         </select>
       </label>
       <label>
-        Opens from
+        Opens from (UTC day)
         <input
           type="date"
           value={opensFrom}
@@ -92,7 +98,7 @@ function OfferFiltersView({
         />
       </label>
       <label>
-        Opens to
+        Opens to (UTC day)
         <input
           type="date"
           value={opensTo}

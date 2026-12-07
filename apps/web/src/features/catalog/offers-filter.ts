@@ -1,4 +1,4 @@
-import { type OfferCategory, offerCategorySchema } from '@dropvault/contracts';
+import { type OfferCategory, offerCategorySchema, uuidSchema } from '@dropvault/contracts';
 
 // Filters and the page live in the URL (CLAUDE.md §7); this is the only place that reads/writes them.
 export interface OfferFilters {
@@ -21,6 +21,8 @@ export const DEFAULT_FILTERS: OfferFilters = {
   page: 1,
 };
 
+export const MAX_PAGE = 100;
+const MAX_QUERY_LENGTH = 100;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const dateOnly = (value: string | null): string =>
   value !== null && DATE_ONLY.test(value) ? value : '';
@@ -28,14 +30,16 @@ const dateOnly = (value: string | null): string =>
 export function parseOfferFilters(params: URLSearchParams): OfferFilters {
   const category = offerCategorySchema.safeParse(params.get('category'));
   const page = Math.trunc(Number(params.get('page') ?? '1'));
+  const gameId = params.get('gameId') ?? '';
+  // Out-of-contract values are normalised silently, never turned into a 400 banner.
   return {
-    q: params.get('q') ?? '',
-    gameId: params.get('gameId') ?? '',
+    q: (params.get('q') ?? '').slice(0, MAX_QUERY_LENGTH),
+    gameId: uuidSchema.safeParse(gameId).success ? gameId : '',
     category: category.success ? category.data : '',
     opensFrom: dateOnly(params.get('opensFrom')),
     opensTo: dateOnly(params.get('opensTo')),
     live: params.get('live') === 'true',
-    page: Number.isSafeInteger(page) && page >= 1 ? page : 1,
+    page: Number.isSafeInteger(page) && page >= 1 ? Math.min(page, MAX_PAGE) : 1,
   };
 }
 

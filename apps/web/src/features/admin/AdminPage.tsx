@@ -47,6 +47,7 @@ export function AdminPage(): JSX.Element {
     <div>
       <h2>Admin</h2>
       <DropForm
+        key={creation.data?.id ?? 'new'}
         games={games.data?.items ?? NO_GAMES}
         isBusy={creation.isLoading}
         error={creationFailure}

@@ -2,6 +2,8 @@ import { memo, useCallback } from 'react';
 
 import { Button } from '../../shared/ui/Button.js';
 
+import { MAX_PAGE } from './offers-filter.js';
+
 interface PagerProps {
   readonly page: number;
   readonly pageSize: number;
@@ -10,7 +12,8 @@ interface PagerProps {
 }
 
 function PagerView({ page, pageSize, total, onPage }: PagerProps) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+  // the contract caps page at 100; the pager never offers a page the API would refuse
+  const pages = Math.min(MAX_PAGE, Math.max(1, Math.ceil(total / pageSize)));
   const previous = useCallback(() => onPage(page - 1), [onPage, page]);
   const next = useCallback(() => onPage(page + 1), [onPage, page]);
   return (

@@ -4,7 +4,6 @@ import type { BadgeTone } from '../../shared/ui/Badge.js';
 
 // A purchase is confirmed only when the server says `succeeded` (CLAUDE.md §7).
 export const isPaymentConfirmed = (status: PaymentStatus): boolean => status === 'succeeded';
-export const isPaymentTerminal = (status: PaymentStatus): boolean => status !== 'pending';
 
 export const paymentTone = (status: PaymentStatus): BadgeTone => {
   switch (status) {

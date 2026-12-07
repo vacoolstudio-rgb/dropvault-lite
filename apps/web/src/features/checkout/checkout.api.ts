@@ -31,6 +31,8 @@ export const checkoutApi = api.injectEndpoints({
         'Purchases',
         'AdminOrders',
         'Offer',
+        // the paid reservation is converted: the offer page must stop showing Reserved / Pay now
+        'Reservation',
       ],
     }),
   }),
@@ -38,6 +40,16 @@ export const checkoutApi = api.injectEndpoints({
 
 export const { useCreatePaymentMutation, usePaymentQuery, useSettleMutation } = checkoutApi;
 
-// Polling interval derived from the cached status: once a second while pending, never afterwards.
-export const paymentPollMs = (status: PaymentView['status'] | undefined): number =>
-  status === 'pending' ? 1000 : 0;
+const FAST_POLL_MS = 1000;
+const SLOW_POLL_MS = 5000;
+const FAST_POLL_WINDOW_MS = 2 * 60_000;
+
+// Polling interval derived from the cached status: once a second for the first two minutes of a
+// pending payment, every five seconds after that, never once the status is terminal.
+export const paymentPollMs = (
+  status: PaymentView['status'] | undefined,
+  pendingForMs = 0,
+): number => {
+  if (status !== 'pending') return 0;
+  return pendingForMs > FAST_POLL_WINDOW_MS ? SLOW_POLL_MS : FAST_POLL_MS;
+};

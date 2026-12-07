@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { useAppSelector } from '../../app/hooks.js';
 import { toRequestFailure } from '../../shared/api/api-error.js';
 import { formatMoney } from '../../shared/time/format.js';
+import { serverNow } from '../../shared/time/server-clock.js';
 import { Badge } from '../../shared/ui/Badge.js';
 import { Button } from '../../shared/ui/Button.js';
 import { ErrorNotice } from '../../shared/ui/ErrorNotice.js';
@@ -19,8 +20,11 @@ export function PaymentPage(): JSX.Element {
   // The interval comes from the cached status, so it is 0 the moment the status turns terminal.
   const selectPayment = useMemo(() => checkoutApi.endpoints.payment.select(id), [id]);
   const cachedStatus = useAppSelector((state) => selectPayment(state).data?.status);
+  const cachedCreatedAt = useAppSelector((state) => selectPayment(state).data?.createdAt);
+  const pendingForMs =
+    cachedCreatedAt === undefined ? 0 : serverNow() - Date.parse(cachedCreatedAt);
   const payment = usePaymentQuery(id, {
-    pollingInterval: paymentPollMs(cachedStatus),
+    pollingInterval: paymentPollMs(cachedStatus, pendingForMs),
     skipPollingIfUnfocused: true,
   });
   const [settle, settleState] = useSettleMutation();

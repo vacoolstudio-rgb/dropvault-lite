@@ -13,7 +13,10 @@ export function RequireAuth({ requiredRole }: RequireAuthProps): JSX.Element {
   const location = useLocation();
   const isResolved = useAppSelector((state) => state.session.resolved);
   const role = useAppSelector((state) => state.session.player?.role ?? null);
-  const redirectState = useMemo(() => ({ from: location.pathname }), [location.pathname]);
+  const redirectState = useMemo(
+    () => ({ from: `${location.pathname}${location.search}` }),
+    [location.pathname, location.search],
+  );
   if (!isResolved) return <p className="muted">Checking session…</p>;
   if (role === null) return <Navigate to="/login" replace state={redirectState} />;
   if (requiredRole !== undefined && role !== requiredRole) {

@@ -1,3 +1,4 @@
+import { RESERVATION_MAX_QTY } from '@dropvault/contracts';
 import { type JSX, useCallback, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
@@ -16,7 +17,6 @@ import { ReserveForm } from './ReserveForm.js';
 
 const OFFER_POLL_MS = 2000;
 const RESERVATIONS_POLL_MS = 5000;
-const MAX_QTY = 3;
 const FAR_PAST = '2000-01-01T00:00:00.000Z';
 
 export function OfferPage(): JSX.Element {
@@ -94,7 +94,11 @@ export function OfferPage(): JSX.Element {
   const data = offer.data;
   if (data === undefined) return <p className="muted">Offer not found.</p>;
 
-  const maxQty = Math.min(MAX_QTY, data.perPlayerLimit ?? MAX_QTY, Math.max(data.available, 0));
+  const maxQty = Math.min(
+    RESERVATION_MAX_QTY,
+    data.perPlayerLimit ?? RESERVATION_MAX_QTY,
+    Math.max(data.available, 0),
+  );
   return (
     <div>
       <p>
@@ -134,7 +138,7 @@ export function OfferPage(): JSX.Element {
         <ReserveForm
           status={offerStatus}
           maxQty={maxQty}
-          isBusy={reserveState.isLoading || mine.isFetching}
+          isBusy={reserveState.isLoading}
           error={reserveFailure}
           onReserve={onReserve}
         />

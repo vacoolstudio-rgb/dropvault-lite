@@ -18,15 +18,10 @@ const pendingQueries = (store: ReturnType<typeof createAppStore>): number =>
     (entry) => entry?.status === QueryStatus.pending,
   ).length;
 
-const settle = async (): Promise<void> => {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 20);
-  });
-};
-
 describe('unauthorized middleware', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('clears the session and marks the private data caches for refetch', () => {
@@ -37,6 +32,7 @@ describe('unauthorized middleware', () => {
   });
 
   it('does not loop on auth/me: a 401 from me neither raises sessionExpired nor refetches', async () => {
+    vi.useFakeTimers();
     const fetchMock = vi.fn(() => Promise.resolve(unauthorized()));
     vi.stubGlobal('fetch', fetchMock);
     const store = createAppStore();
@@ -47,7 +43,7 @@ describe('unauthorized middleware', () => {
 
     // the anonymous state is not an expired session; even an explicit sessionExpired must not refetch me
     store.dispatch(sessionExpired());
-    await settle();
+    await vi.runAllTimersAsync();
     expect(pendingQueries(store)).toBe(0);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

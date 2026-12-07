@@ -26,8 +26,6 @@ export function syncServerTime(isoOrHeader: string | null | undefined): void {
   emit();
 }
 
-export const isServerTimeSynced = (): boolean => clock.isSynced;
-
 // Server "now" in epoch milliseconds, rounded to the second so snapshots are stable between ticks.
 export const serverNow = (): number => Math.floor((Date.now() + clock.offsetMs) / SECOND) * SECOND;
 

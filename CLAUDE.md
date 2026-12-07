@@ -164,7 +164,7 @@ Per-line disables present in commit 1, each with its reason in place: `unicorn/p
   itself follows their `matchFulfilled` in the slice. Branch on `code` only, never on `message`.
 - Tags: `Session`, `Games`, `Offers`, `Offer`, `Reservation`, `Payment`, `Purchases`, `AdminOrders`. A
   mutation invalidates exactly what it changed: reserve → `Offer` + `Reservation`; settle → `Payment`,
-  `Purchases`, `Offer`, `AdminOrders`; create drop → `Offers`.
+  `Purchases`, `Offer`, `Reservation`, `AdminOrders` (the paid reservation is converted); create drop → `Offers`.
 - Server data lives only in the RTK Query cache: nothing server-derived in `useState` or
   `localStorage`, no `useEffect` + fetch, no manual `refetch`. Every URL sits in a `*.api.ts`
   (`injectEndpoints`), nowhere else. One agreed exception: the webhook delivery log on the pay and

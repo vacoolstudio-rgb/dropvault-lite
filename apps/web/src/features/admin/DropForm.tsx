@@ -144,6 +144,11 @@ function DropFormView({ games, isBusy, error, createdName, onCreate }: DropFormP
           <span className="notice">{issue('perPlayerLimit')}</span>
         )}
       </label>
+      {issue('form') !== undefined && (
+        <div className="notice" role="alert">
+          {issue('form')}
+        </div>
+      )}
       {error !== null && <ErrorNotice error={error} />}
       {createdName !== null && <p className="notice info">Drop “{createdName}” created.</p>}
       <Button type="submit" disabled={isBusy}>

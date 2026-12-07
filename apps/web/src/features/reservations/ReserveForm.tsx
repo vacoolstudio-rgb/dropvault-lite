@@ -1,3 +1,4 @@
+import { RESERVATION_MAX_QTY, RESERVATION_MIN_QTY } from '@dropvault/contracts';
 import { memo, useCallback, useState } from 'react';
 
 import type { RequestFailure } from '../../shared/api/api-error.js';
@@ -13,7 +14,10 @@ interface ReserveFormProps {
   readonly onReserve: (qty: number) => void;
 }
 
-const QTY_OPTIONS = [1, 2, 3] as const;
+const QTY_OPTIONS = Array.from(
+  { length: RESERVATION_MAX_QTY - RESERVATION_MIN_QTY + 1 },
+  (_, index) => RESERVATION_MIN_QTY + index,
+);
 
 const buttonLabel = (status: OfferStatus, isBusy: boolean): string => {
   if (isBusy) return 'Reserving…';
