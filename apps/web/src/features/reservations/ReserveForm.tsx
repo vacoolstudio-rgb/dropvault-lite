@@ -19,7 +19,7 @@ const buttonLabel = (status: OfferStatus, isBusy: boolean): string => {
   if (isBusy) return 'Reserving…';
   if (status === 'upcoming') return 'Opens soon';
   if (status === 'sold_out') return 'Sold out';
-  return 'Reserve for 5 minutes';
+  return 'Reserve';
 };
 
 function ReserveFormView({ status, maxQty, isBusy, error, onReserve }: ReserveFormProps) {

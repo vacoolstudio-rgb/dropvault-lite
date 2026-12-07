@@ -17,9 +17,8 @@ import { Receipt } from './Receipt.js';
 export function PaymentPage(): JSX.Element {
   const { id = '' } = useParams();
   // The interval comes from the cached status, so it is 0 the moment the status turns terminal.
-  const cachedStatus = useAppSelector(
-    (state) => checkoutApi.endpoints.payment.select(id)(state).data?.status,
-  );
+  const selectPayment = useMemo(() => checkoutApi.endpoints.payment.select(id), [id]);
+  const cachedStatus = useAppSelector((state) => selectPayment(state).data?.status);
   const payment = usePaymentQuery(id, {
     pollingInterval: paymentPollMs(cachedStatus),
     skipPollingIfUnfocused: true,

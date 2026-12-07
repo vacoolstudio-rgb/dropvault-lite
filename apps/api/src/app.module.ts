@@ -51,9 +51,14 @@ export class AppModule {
     app.addHook('onClose', async () => {
       await prisma.$disconnect();
     });
-    app.get('/api/health', { schema: { response: { 200: healthResponseSchema } } }, () => ({
-      ok: true as const,
-    }));
+    // liveness probe hit every few seconds by compose; keep it out of the request log
+    app.get(
+      '/api/health',
+      { logLevel: 'silent', schema: { response: { 200: healthResponseSchema } } },
+      () => ({
+        ok: true as const,
+      }),
+    );
 
     // Order matters: identity goes first because it owns the session guards that every other
     // module receives as a dependency; inventory needs only identity and exports the fulfilment

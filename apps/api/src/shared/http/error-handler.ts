@@ -43,6 +43,13 @@ export function registerErrorHandling(app: App): void {
       return;
     }
     if (hasZodFastifySchemaValidationErrors(error)) {
+      // an invalid id in the path names a resource that does not exist; body and query stay 400
+      if (error.validationContext === 'params') {
+        void reply
+          .status(404)
+          .send(body('NOT_FOUND', `Route ${request.method} ${request.url} not found`));
+        return;
+      }
       const details = error.validation.map((issue) => ({
         path: issue.instancePath,
         message: issue.message,

@@ -1,7 +1,7 @@
 import { type JSX, useCallback, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { useAppDispatch } from '../../app/hooks.js';
+import { useAppDispatch, useAppSelector } from '../../app/hooks.js';
 import { toRequestFailure } from '../../shared/api/api-error.js';
 import { api } from '../../shared/api/api.js';
 import { useOfferStatus, useReservationStatus } from '../../shared/time/status.js';
@@ -15,6 +15,7 @@ import { useMyReservationsQuery, useReserveMutation } from './reservations.api.j
 import { ReserveForm } from './ReserveForm.js';
 
 const OFFER_POLL_MS = 2000;
+const RESERVATIONS_POLL_MS = 5000;
 const MAX_QTY = 3;
 const FAR_PAST = '2000-01-01T00:00:00.000Z';
 
@@ -22,9 +23,14 @@ export function OfferPage(): JSX.Element {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
+  const isSignedIn = useAppSelector((state) => state.session.player !== null);
+  const signInState = useMemo(() => ({ from: `/offers/${id}` }), [id]);
   const offer = useOfferQuery(id, { pollingInterval: OFFER_POLL_MS, skipPollingIfUnfocused: true });
   // The player's reservation for this offer, straight from the cache (status still server-side).
   const mine = useMyReservationsQuery(undefined, {
+    skip: !isSignedIn,
+    pollingInterval: RESERVATIONS_POLL_MS,
+    skipPollingIfUnfocused: true,
     selectFromResult: ({ data, isFetching }) => {
       const row = data?.items.find(
         (reservation) => reservation.offerId === id && reservation.status === 'active',
@@ -108,7 +114,14 @@ export function OfferPage(): JSX.Element {
         perPlayerLimit={data.perPlayerLimit}
       />
       <h3>Reserve</h3>
-      {hasLiveReservation ? (
+      {!isSignedIn && (
+        <p>
+          <Link to="/login" state={signInState} className="btn">
+            Sign in to reserve
+          </Link>
+        </p>
+      )}
+      {isSignedIn && hasLiveReservation ? (
         <ReservationPanel
           qty={mine.qty}
           expiresAt={mine.expiresAt}
@@ -116,7 +129,8 @@ export function OfferPage(): JSX.Element {
           error={paymentFailure}
           onPay={onPay}
         />
-      ) : (
+      ) : null}
+      {isSignedIn && !hasLiveReservation ? (
         <ReserveForm
           status={offerStatus}
           maxQty={maxQty}
@@ -124,7 +138,7 @@ export function OfferPage(): JSX.Element {
           error={reserveFailure}
           onReserve={onReserve}
         />
-      )}
+      ) : null}
     </div>
   );
 }

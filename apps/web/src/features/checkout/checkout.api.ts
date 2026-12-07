@@ -25,12 +25,12 @@ export const checkoutApi = api.injectEndpoints({
     settle: build.mutation<SettleResult, SettleBody>({
       query: (body) => ({ url: 'mock-provider/settle', method: 'POST', body }),
       extraOptions: { schema: settleResultSchema },
-      invalidatesTags: (result, _error, body) => [
+      // the offer id is not in the request; invalidating the whole Offer type is the honest option
+      invalidatesTags: (_result, _error, body) => [
         { type: 'Payment', id: body.paymentId },
         'Purchases',
         'AdminOrders',
-        ...(result === undefined ? [] : [{ type: 'Offer' as const, id: body.paymentId }]),
-        'Offers',
+        'Offer',
       ],
     }),
   }),

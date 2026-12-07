@@ -39,12 +39,12 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/offers" replace /> },
       { path: 'login', element: <LoginPage /> },
+      // The storefront is public; RequireAuth guards reservations, payments, purchases and admin.
+      { path: 'offers', element: <CatalogPage /> },
+      { path: 'offers/:id', element: <OfferPage /> },
       {
-        // RequireAuth on everything except /login (CLAUDE.md §7).
         element: <RequireAuth />,
         children: [
-          { path: 'offers', element: <CatalogPage /> },
-          { path: 'offers/:id', element: <OfferPage /> },
           { path: 'pay/:paymentId', element: <PayPage /> },
           { path: 'payments/:id', element: <PaymentPage /> },
           { path: 'me/purchases', element: <PurchasesPage /> },

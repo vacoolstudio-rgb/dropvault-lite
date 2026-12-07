@@ -123,6 +123,11 @@ describe('catalog (R1, R2)', () => {
     });
     expect(missing.statusCode).toBe(404);
     expect(missing.json()).toMatchObject({ error: { code: 'OFFER_NOT_FOUND' } });
+    const malformed = await context.app.inject({ method: 'GET', url: '/api/offers/not-a-uuid' });
+    expect(malformed.statusCode).toBe(404);
+    expect(malformed.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    const trailingSlash = await context.app.inject({ method: 'GET', url: '/api/offers/' });
+    expect(trailingSlash.statusCode).toBe(404);
   });
 
   it('lists games', async () => {

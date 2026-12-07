@@ -163,7 +163,9 @@ Per-line disables present in commit 1, each with its reason in place: `unicorn/p
   `Purchases`, `Offer`, `AdminOrders`; create drop → `Offers`.
 - Server data lives only in the RTK Query cache: nothing server-derived in `useState` or
   `localStorage`, no `useEffect` + fetch, no manual `refetch`. Every URL sits in a `*.api.ts`
-  (`injectEndpoints`), nowhere else.
+  (`injectEndpoints`), nowhere else. One agreed exception: the webhook delivery log on the pay and
+  payment pages is an interaction log of that page kept in `useState`; it is not a cache of server
+  state and it disappears on reload.
 
 **Time and status**
 
@@ -192,7 +194,9 @@ Per-line disables present in commit 1, each with its reason in place: `unicorn/p
   typing replaces the history entry, other changes push one; the search box debounces 300 ms inside
   the filters component; the URL ↔ filters codec is `features/catalog/offers-filter.ts` with a unit test.
 - Every route is lazy with a Suspense fallback and an `errorElement` (`RouteError`); unknown paths
-  render `NotFoundPage`; `RequireAuth` wraps everything except `/login`; the session is resolved in the
+  render `NotFoundPage`; `RequireAuth` wraps everything except `/login`, `/offers` and `/offers/:id`
+  (the storefront is public; an anonymous visitor sees "Sign in to reserve" on the offer page and
+  comes back to it after login); the session is resolved in the
   shell so the header shows Sign in / Sign out correctly on the catalog too. Components are function
   declarations with named exports; lazy pages are `import().then((m) => ({ default: m.Page }))`.
 - Lint for web: `react-hooks/exhaustive-deps` as error, `react/jsx-no-leaked-render`,
