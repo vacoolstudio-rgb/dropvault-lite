@@ -7,8 +7,8 @@ invariant 3 (without it the webhook can be forged from the browser). README list
 
 ## 1. Requirements (Given / When / Then; ref = brief section)
 
-- **R1** (2.1) Given seeded offers / When `GET /api/offers?q=pack` / Then only offers whose name contains "pack" case-insensitively are returned.
-- **R2** (2.1) Given offers across 2 games / When filtering by `gameId`, `category`, `opensFrom`, `opensTo`, `live=true`, `page` / Then the list matches all filters; `live` = opened and `available > 0`; filters and page are in the URL.
+- **R1** (2.1) Given seeded offers / When `GET /api/offers?q=pack` / Then only offers whose name contains "pack" case-insensitively are returned. _Done: commit 5, `catalog.test.ts` R1._
+- **R2** (2.1) Given offers across 2 games / When filtering by `gameId`, `category`, `opensFrom`, `opensTo`, `live=true`, `page` / Then the list matches all filters; `live` = opened and `available > 0`; filters and page are in the URL. _API side done: commit 5, `catalog.test.ts` R2; URL state in the SPA (commit 7)._
 - **R3** (2.1) Given an offer with `opensAt` in the future / When the player views it / Then a countdown from serverTime is shown and `POST /api/reservations` returns 409 `OFFER_NOT_OPEN`. _Done: commit 3, `reservations.test.ts` R3._
 - **R4** (2.1) Given a fresh database / When the seed runs / Then ≈40 offers exist across 2 games and 3 categories, each with price, opensAt and stock; at least one opens 2 minutes after seed time. _Done: commit 2, `apps/api/test/seed.test.ts`._
 - **R5** (2.2) Given an open offer with available ≥ qty / When a logged-in player reserves qty ∈ [1,3] / Then one reservation is created for all qty units with `expiresAt = now + RESERVATION_TTL_MINUTES`. _Done: commit 3, `reservations.test.ts` R5._
@@ -22,14 +22,14 @@ invariant 3 (without it the webhook can be forged from the browser). README list
 - **R13** (4.3) Given a succeeded webhook for a reservation whose window ended / When processed / Then no order, payment → `refund_required` (nobody refunds anything in this mock; the status says so), units are (or already were) back in stock, provider gets 200. _Done: commit 4, `checkout.test.ts` R13._
 - **R14** (2.3) Given a failed webhook for a pending payment / When processed / Then payment `failed`, reservation `cancelled`, units return to stock immediately. _Done: commit 4, `checkout.test.ts` R14._
 - **R15** (2.4) Given 2 seeded players / When `POST /api/auth/login` with valid credentials / Then an httpOnly signed cookie is set; no registration endpoint exists. _Done: commit 3, `auth.test.ts`._
-- **R16** (2.4) Given a logged-in player / When `GET /api/me/purchases` / Then their payments with offer name, qty, time, status and orderId (when succeeded), newest first.
-- **R17** (2.4) Given player A's reservation/payment/purchases / When player B requests them by id / Then 404; the owner comes from the session cookie only.
+- **R16** (2.4) Given a logged-in player / When `GET /api/me/purchases` / Then their payments with offer name, qty, time, status and orderId (when succeeded), newest first. _Done: commit 5, `purchases-admin.test.ts` R16._
+- **R17** (2.4) Given player A's reservation/payment/purchases / When player B requests them by id / Then 404; the owner comes from the session cookie only. _Done: commits 3–5 (`reservations`, `checkout`, `purchases-admin` tests)._
 - **R18** (3) Given an offer with 20 units and 200 players created by the test / When 200 reservations run in parallel / Then exactly 20 succeed and `stock_reserved = 20`. _Done: commit 3, `reservations.test.ts` R18._
 - **R19** (3) Given FakeClock / When a reservation is created, the clock passes expiry and release runs, then a new reservation is paid and its webhook is delivered twice / Then units returned after expiry and exactly one order exists; same result every run, no waiting. _Done: commit 4, `checkout.test.ts` R19._
 - **R20** (5) Given an empty machine with Docker / When `docker compose up --build` / Then db, api (migrate + seed + serve) and web are up; README lists test logins and what was cut.
 - **R21** (6, optional) Given an offer with `perPlayerLimit = L` / When a player's converted + active units plus qty would exceed L / Then 409 `PLAYER_LIMIT_EXCEEDED`, checked inside the reservation transaction; covered by an integration test. _Done: commit 3, `reservations.test.ts` R21._
 - **R22** (6, optional) Given a succeeded payment / When the receipt renders / Then a QR code encoding the order id is drawn locally (qrcode.react), no external service.
-- **R23** (6, optional) Given a seeded player with role `admin` / When they open `/admin` / Then they can create a drop (`POST /api/admin/offers`) and see all orders (`GET /api/admin/orders`); non-admins get 403, role comes from the session.
+- **R23** (6, optional) Given a seeded player with role `admin` / When they open `/admin` / Then they can create a drop (`POST /api/admin/offers`) and see all orders (`GET /api/admin/orders`); non-admins get 403, role comes from the session. _API side done: commit 5, `purchases-admin.test.ts` R23; the page comes in commit 9._
 - **R24** (3, derived) Given any response / When it is sent / Then it carries `X-Server-Time` from Clock; all countdowns and "open/closed" states in the SPA derive from it via one ticking source.
 
 ## 2. API

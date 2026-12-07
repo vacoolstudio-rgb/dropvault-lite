@@ -7,6 +7,7 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 
+import { type CatalogModule, createCatalogModule } from './modules/catalog/catalog.module.js';
 import { type CheckoutModule, createCheckoutModule } from './modules/checkout/checkout.module.js';
 import { createIdentityModule, type IdentityModule } from './modules/identity/identity.module.js';
 import {
@@ -55,11 +56,12 @@ export class AppModule {
     // Order matters: identity goes first because it owns the session guards that every other
     // module receives as a dependency; inventory needs only identity; checkout converts and releases
     // reservations through SQL on inventory's tables, so it comes after inventory and never the
-    // other way round. Catalog (reads over the same tables) follows in commit 5.
+    // other way round. Catalog only reads over the same tables (plus admin creates), so it goes last.
     const identity = createIdentityModule({ prisma });
     const inventory = createInventoryModule({ prisma, clock, config, guards: identity.guards });
     const checkout = createCheckoutModule({ prisma, clock, config, guards: identity.guards });
-    for (const module of [identity, inventory, checkout]) {
+    const catalog = createCatalogModule({ prisma, clock, guards: identity.guards });
+    for (const module of [identity, inventory, checkout, catalog]) {
       for (const controller of module.controllers) controller.register(app);
     }
 
@@ -74,7 +76,7 @@ export class AppModule {
       });
     }
 
-    return new AppModule(app, identity, inventory, checkout);
+    return new AppModule(app, identity, inventory, checkout, catalog);
   }
 
   private constructor(
@@ -82,5 +84,6 @@ export class AppModule {
     readonly identity: IdentityModule,
     readonly inventory: InventoryModule,
     readonly checkout: CheckoutModule,
+    readonly catalog: CatalogModule,
   ) {}
 }

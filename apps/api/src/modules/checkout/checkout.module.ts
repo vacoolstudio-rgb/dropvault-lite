@@ -5,16 +5,24 @@ import { UnitOfWork } from '../../shared/db/unit-of-work.js';
 import type { Controller } from '../../shared/http/app.types.js';
 import type { SessionGuards } from '../../shared/http/session.js';
 
-import { PaymentService, SettlementService, WebhookService } from './application/index.js';
+import {
+  PaymentService,
+  PurchaseService,
+  SettlementService,
+  WebhookService,
+} from './application/index.js';
 import {
   HmacWebhookSigner,
   MockProviderAdapter,
   paymentRepositoryFactory,
   PrismaPaymentRepository,
+  PurchaseReadModel,
 } from './infrastructure/index.js';
 import {
+  AdminOrderController,
   MockProviderController,
   PaymentController,
+  PurchaseController,
   WebhookController,
 } from './presentation/index.js';
 
@@ -58,11 +66,14 @@ export function createCheckoutModule({
     `http://127.0.0.1:${config.get('PORT')}/api/webhooks/payment`,
   );
   const settlementService = new SettlementService(repository, gateway);
+  const purchaseService = new PurchaseService(new PurchaseReadModel(prisma));
   return {
     controllers: [
       new PaymentController(paymentService, guards),
       new WebhookController(webhookService),
       new MockProviderController(settlementService, guards),
+      new PurchaseController(purchaseService, guards),
+      new AdminOrderController(purchaseService, guards),
     ],
     paymentService,
     webhookService,

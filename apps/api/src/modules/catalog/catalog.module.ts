@@ -1,0 +1,43 @@
+import type { Clock } from '../../shared/core/clock.interface.js';
+import type { PrismaClient } from '../../shared/db/prisma.client.js';
+import type { Controller } from '../../shared/http/app.types.js';
+import type { SessionGuards } from '../../shared/http/session.js';
+
+import { CatalogService } from './application/index.js';
+import {
+  OfferListReadModel,
+  PrismaGameRepository,
+  PrismaOfferRepository,
+} from './infrastructure/index.js';
+import { AdminOfferController, OfferController } from './presentation/index.js';
+
+export interface CatalogModule {
+  readonly controllers: readonly Controller[];
+  readonly catalogService: CatalogService;
+}
+
+export interface CatalogModuleDependencies {
+  readonly prisma: PrismaClient;
+  readonly clock: Clock;
+  readonly guards: SessionGuards;
+}
+
+export function createCatalogModule({
+  prisma,
+  clock,
+  guards,
+}: CatalogModuleDependencies): CatalogModule {
+  const catalogService = new CatalogService({
+    clock,
+    offers: new PrismaOfferRepository(prisma),
+    offerList: new OfferListReadModel(prisma),
+    games: new PrismaGameRepository(prisma),
+  });
+  return {
+    controllers: [
+      new OfferController(catalogService),
+      new AdminOfferController(catalogService, guards),
+    ],
+    catalogService,
+  };
+}
