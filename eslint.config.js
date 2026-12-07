@@ -143,7 +143,7 @@ export const configs = [
         {
           cases: { kebabCase: true, pascalCase: true },
           ignore: [
-            String.raw`\.(entity|vo|errors|interface|policy|service|repository|adapter|controller|dto|plugin|module|clock|schema|spec|test|probe)\.tsx?$`,
+            String.raw`\.(entity|vo|errors|interface|policy|query|service|repository|read-model|adapter|scheduler|factory|controller|dto|mapper|module|clock|schema|spec|test|probe)\.tsx?$`,
           ],
         },
       ],

@@ -17,7 +17,7 @@ if (run.stdout.trim() === '') {
 }
 
 const RULE = 'boundaries/dependencies';
-const MIN_PROBES = 6;
+const MIN_PROBES = 7;
 const results = JSON.parse(run.stdout);
 let failures = 0;
 let rejected = 0;

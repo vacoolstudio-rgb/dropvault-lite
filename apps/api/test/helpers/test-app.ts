@@ -1,12 +1,14 @@
-import { type App, buildApp } from '../../src/app.js';
+import { AppModule } from '../../src/app.module.js';
 import { FakeClock } from '../../src/shared/clock/fake.clock.js';
 import { ConfigService } from '../../src/shared/config/config.service.js';
 import { createPrismaClient, type PrismaClient } from '../../src/shared/db/prisma.client.js';
+import type { App } from '../../src/shared/http/app.types.js';
 
 import { testEnv } from './test-env.js';
 
 export interface TestContext {
   readonly app: App;
+  readonly modules: AppModule;
   readonly clock: FakeClock;
   readonly prisma: PrismaClient;
   readonly config: ConfigService;
@@ -24,7 +26,7 @@ export async function createTestContext(
   const config = loadTestConfig();
   const clock = new FakeClock(start);
   const prisma = createPrismaClient(config);
-  const app = buildApp({ config, clock, prisma });
-  await app.ready();
-  return { app, clock, prisma, config };
+  const modules = await AppModule.build({ config, clock, prisma, startSweeper: false });
+  await modules.app.ready();
+  return { app: modules.app, modules, clock, prisma, config };
 }

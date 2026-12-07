@@ -1,13 +1,20 @@
-import { buildApp } from './app.js';
+import { AppModule } from './app.module.js';
 import { SystemClock } from './shared/clock/system.clock.js';
 import { ConfigService } from './shared/config/config.service.js';
 import { createPrismaClient } from './shared/db/prisma.client.js';
 
+// Process concerns only: config, database, graceful shutdown. Wiring lives in AppModule.
 const configResult = ConfigService.load(process.env);
 
 if (configResult.ok) {
   const config = configResult.value;
-  const app = buildApp({ config, clock: new SystemClock(), prisma: createPrismaClient(config) });
+  const prisma = createPrismaClient(config);
+  const { app } = await AppModule.build({
+    config,
+    clock: new SystemClock(),
+    prisma,
+    startSweeper: true,
+  });
 
   const shutdown = (signal: NodeJS.Signals): void => {
     app.log.info({ signal }, 'shutting down');

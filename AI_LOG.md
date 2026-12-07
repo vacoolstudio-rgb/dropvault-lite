@@ -116,3 +116,25 @@ updates per commit, final report with R → test → commit, deferred list and a
 - каждый коммит дополняет AI_LOG.md (этот промпт — один раз, в коммите 2) и отмечает выполненные R в PLAN.md
 - в конце отчёт: таблица R → тест → коммит, список отложенного, фактическое время каждого коммита
 ```
+
+## 4 — Module layout refinement (2026-12-07, sent during commit 2, applied in commit 3)
+
+_Gloss: role folders inside every layer with a fixed suffix per folder, the suffix script checks
+folder ↔ suffix both ways and allows one `index.ts` per layer, `app.ts` becomes `app.module.ts` with
+an `AppModule` composition root and `main.ts` holds process concerns only, mappers build response
+DTOs and controllers translate `Result` through one shared function, CLAUDE.md §3 rewritten and one
+more boundaries probe (presentation/mappers → infrastructure)._
+
+```text
+уточнение структуры, применить до первого файла в apps/api/src/modules, то есть до коммита 3. поведение и boundaries не меняются, только раскладка и список суффиксов.
+
+1 внутри каждого слоя — подпапки по роли, файл лежит только в своей:
+ domain/entities/*.entity.ts  domain/value-objects/*.vo.ts  domain/policies/*.policy.ts  domain/queries/*.query.ts  domain/repositories/*.repository.interface.ts  domain/interfaces/*.interface.ts (прочие порты)  domain/<module>.errors.ts
+ application/services/*.service.ts  application/interfaces/*.interface.ts (публичные порты модуля и его Tx-тип)
+ infrastructure/repositories/*.repository.ts  infrastructure/read-models/*.read-model.ts  infrastructure/providers/*.adapter.ts  infrastructure/schedulers/*.scheduler.ts  infrastructure/*.factory.ts
+ presentation/controllers/*.controller.ts  presentation/dto/*.dto.ts  presentation/mappers/*.mapper.ts
+2 scripts/check-file-suffixes.mjs расширить: подпапка ↔ суффикс в обе стороны (mapper только в presentation/mappers и наоборот), добавить суффиксы query, read-model, scheduler, factory, mapper; index.ts разрешён как единственный файл без суффикса — один на слой, экспортирует публичные типы и интерфейсы слоя; импорты между слоями идут через него
+3 app.ts переименовать в app.module.ts — класс AppModule как композиционный корень: строит Fastify, создаёт модули, регистрирует их в явном порядке с комментарием, почему порядок такой; main.ts только процесс: config, база, graceful shutdown
+4 мапперы превращают сущность в response DTO, контроллер не собирает ответ руками; сервисы возвращают Result, контроллер только переводит его в статус через одну функцию в shared
+5 CLAUDE.md §3 переписать под это дерево целиком, пробы boundaries дополнить одной на presentation/mappers → infrastructure (должна упасть). всё это входит в коммит 3 вместе с первым модулем, отдельного коммита не нужно
+```

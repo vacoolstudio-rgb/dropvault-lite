@@ -6,8 +6,10 @@ import { createPrismaClient, type PrismaClient } from '../src/shared/db/prisma.c
 
 import { loadTestConfig } from './helpers/test-app.js';
 
-// R4: seed shape and idempotency. Runs against the shared test database, so it only asserts
-// what the seed itself guarantees and never deletes anything.
+const SEED_GAMES = ['Star Forge', 'Pixel Raiders'];
+
+// R4: seed shape and idempotency. The test database is shared with the other suites, so the
+// assertions look only at what the seed itself creates and never delete anything.
 describe('seed (R4)', () => {
   let prisma: PrismaClient;
   const clock = new FakeClock(new Date('2026-12-07T09:00:00.000Z'));
@@ -32,11 +34,20 @@ describe('seed (R4)', () => {
     const bob = await prisma.player.findUnique({ where: { username: 'bob' } });
     expect(alice?.role).toBe('admin');
     expect(bob?.role).toBe('player');
-    expect(await prisma.game.count()).toBe(2);
-    expect(await prisma.offer.count()).toBe(40);
-    expect(await prisma.offerInventory.count()).toBe(40);
 
-    const categories = await prisma.offer.groupBy({ by: ['category'], _count: { _all: true } });
+    const games = await prisma.game.findMany({ where: { name: { in: SEED_GAMES } } });
+    expect(games).toHaveLength(2);
+    const gameIds = games.map((game) => game.id);
+    expect(await prisma.offer.count({ where: { gameId: { in: gameIds } } })).toBe(40);
+    expect(
+      await prisma.offerInventory.count({ where: { offer: { gameId: { in: gameIds } } } }),
+    ).toBe(40);
+
+    const categories = await prisma.offer.groupBy({
+      by: ['category'],
+      where: { gameId: { in: gameIds } },
+      _count: { _all: true },
+    });
     expect(categories.map((row) => row.category).toSorted((a, b) => a.localeCompare(b))).toEqual([
       'bundle',
       'currency_pack',
@@ -45,10 +56,12 @@ describe('seed (R4)', () => {
   });
 
   it('includes at least one drop opening 2 minutes after seed time', async () => {
-    const seededAt = await prisma.offer.findFirst({ orderBy: { createdAt: 'asc' } });
-    expect(seededAt).not.toBeNull();
+    const games = await prisma.game.findMany({ where: { name: { in: SEED_GAMES } } });
     const demo = await prisma.offer.count({
-      where: { opensAt: new Date(seededAt!.createdAt.getTime() + DEMO_DROP_DELAY_MS) },
+      where: {
+        gameId: { in: games.map((game) => game.id) },
+        opensAt: new Date(clock.now().getTime() + DEMO_DROP_DELAY_MS),
+      },
     });
     expect(demo).toBeGreaterThanOrEqual(1);
   });

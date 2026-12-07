@@ -1,0 +1,44 @@
+import type { App, Controller } from '../../../../shared/http/app.types.js';
+import {
+  clearSessionCookie,
+  currentPlayer,
+  type SessionGuards,
+  setSessionCookie,
+} from '../../../../shared/http/session.js';
+import { unwrap } from '../../../../shared/http/unwrap.js';
+import type { AuthService } from '../../application/index.js';
+import { LoginDto, SessionResponseDto } from '../dto/auth.dto.js';
+import { toSessionResponse } from '../mappers/player.mapper.js';
+
+export class AuthController implements Controller {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly guards: SessionGuards,
+  ) {}
+
+  register(app: App): void {
+    app.post(
+      '/api/auth/login',
+      { schema: { body: LoginDto.schema, response: { 200: SessionResponseDto.schema } } },
+      async (request, reply) => {
+        const player = unwrap(await this.auth.login(request.body.username, request.body.password));
+        setSessionCookie(reply, player.id);
+        return toSessionResponse(player);
+      },
+    );
+
+    app.post('/api/auth/logout', async (_request, reply) => {
+      clearSessionCookie(reply);
+      await reply.status(204).send();
+    });
+
+    app.get(
+      '/api/auth/me',
+      {
+        preHandler: this.guards.requireSession,
+        schema: { response: { 200: SessionResponseDto.schema } },
+      },
+      (request) => toSessionResponse(currentPlayer(request)),
+    );
+  }
+}

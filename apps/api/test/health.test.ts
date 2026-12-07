@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { SERVER_TIME_HEADER } from '../src/app.js';
+import { SERVER_TIME_HEADER } from '../src/app.module.js';
 
 import { createTestContext, type TestContext } from './helpers/test-app.js';
 

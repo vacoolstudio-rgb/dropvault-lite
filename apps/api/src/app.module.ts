@@ -1,0 +1,83 @@
+import { healthResponseSchema } from '@dropvault/contracts';
+import { fastifyCookie } from '@fastify/cookie';
+import { fastify } from 'fastify';
+import {
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+
+import { createIdentityModule, type IdentityModule } from './modules/identity/identity.module.js';
+import {
+  createInventoryModule,
+  type InventoryModule,
+} from './modules/inventory/inventory.module.js';
+import type { ConfigService } from './shared/config/config.service.js';
+import type { Clock } from './shared/core/clock.interface.js';
+import type { PrismaClient } from './shared/db/prisma.client.js';
+import type { App } from './shared/http/app.types.js';
+import { registerErrorHandling } from './shared/http/error-handler.js';
+
+// Every response carries the server's clock; the SPA derives all countdowns from it.
+export const SERVER_TIME_HEADER = 'x-server-time';
+
+export interface AppOptions {
+  readonly config: ConfigService;
+  readonly clock: Clock;
+  readonly prisma: PrismaClient;
+  // The expiry sweeper runs in the process only; tests drive releaseExpired by hand.
+  readonly startSweeper: boolean;
+}
+
+// Composition root: builds Fastify, creates the modules and registers them in a fixed order.
+export class AppModule {
+  static async build({ config, clock, prisma, startSweeper }: AppOptions): Promise<AppModule> {
+    const app = fastify({
+      logger: { level: config.get('LOG_LEVEL') },
+    }).withTypeProvider<ZodTypeProvider>();
+    app.setValidatorCompiler(validatorCompiler);
+    app.setSerializerCompiler(serializerCompiler);
+    await app.register(fastifyCookie, { secret: config.get('SESSION_SECRET') });
+    registerErrorHandling(app);
+
+    app.addHook('onRequest', (_request, reply, done) => {
+      void reply.header(SERVER_TIME_HEADER, clock.now().toISOString());
+      done();
+    });
+    app.addHook('onClose', async () => {
+      await prisma.$disconnect();
+    });
+    app.get('/api/health', { schema: { response: { 200: healthResponseSchema } } }, () => ({
+      ok: true as const,
+    }));
+
+    // Order matters: identity goes first because it owns the session guards that every other
+    // module receives as a dependency; inventory needs only identity. Checkout (payments, webhook)
+    // and catalog (reads over inventory's tables) follow in later commits and come after inventory
+    // because they depend on its released/converted semantics, never the other way round.
+    const identity = createIdentityModule({ prisma });
+    const inventory = createInventoryModule({ prisma, clock, config, guards: identity.guards });
+    for (const module of [identity, inventory]) {
+      for (const controller of module.controllers) controller.register(app);
+    }
+
+    if (startSweeper) {
+      app.addHook('onReady', (done) => {
+        inventory.scheduler.start(app.log);
+        done();
+      });
+      app.addHook('onClose', (_instance, done) => {
+        inventory.scheduler.stop();
+        done();
+      });
+    }
+
+    return new AppModule(app, identity, inventory);
+  }
+
+  private constructor(
+    readonly app: App,
+    readonly identity: IdentityModule,
+    readonly inventory: InventoryModule,
+  ) {}
+}

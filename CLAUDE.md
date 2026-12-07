@@ -32,38 +32,61 @@ If a change does not hold all six: stop and say so. Do not work around it.
 
 ## 3. Structure
 
-Modular monolith, four modules, four layers each.
+Modular monolith, four modules, four layers each, a role folder inside every layer.
 
 ```
 apps/api/src/
+  app.module.ts        AppModule: composition root — builds Fastify, creates the modules, registers
+                       them in an explicit order (the comment there says why that order)
+  main.ts              process only: config, database client, listen, graceful shutdown
   modules/<identity|catalog|inventory|checkout>/
-    domain/          *.entity.ts  *.vo.ts  *.errors.ts  *.interface.ts (ports)  *.policy.ts
-    application/     *.service.ts
-    infrastructure/  *.repository.ts  *.adapter.ts   (Prisma + tagged raw SQL, external calls)
-    presentation/    *.controller.ts  *.dto.ts  *.plugin.ts
-    <module>.module.ts                 (wiring; the only import surface for other modules)
+    domain/
+      entities/*.entity.ts  value-objects/*.vo.ts  policies/*.policy.ts  queries/*.query.ts
+      repositories/*.repository.interface.ts  interfaces/*.interface.ts (other ports)
+      <module>.errors.ts  index.ts
+    application/
+      services/*.service.ts  interfaces/*.interface.ts (public ports of the module, its Tx type)  index.ts
+    infrastructure/
+      repositories/*.repository.ts  read-models/*.read-model.ts  providers/*.adapter.ts
+      schedulers/*.scheduler.ts  *.factory.ts  index.ts
+    presentation/
+      controllers/*.controller.ts  dto/*.dto.ts  mappers/*.mapper.ts  index.ts
+    <module>.module.ts   create<Module>Module(deps): wiring, manual DI, the only import surface for others
   shared/
-    core/            result.ts, clock.interface.ts   — the only shared code domain may import
-    clock/           system.clock.ts, fake.clock.ts
-    config/          env.schema.ts, config.service.ts
-    ...              unit-of-work, http errors, zod-dto
-  app.ts, main.ts    build Fastify, register modules, listen
-apps/web/src/        app/ (store, api, router, server-clock), pages/, components/, features/<module>/
-packages/contracts/  zod schemas, inferred types, error codes — used by api and web
+    core/              result.ts, clock.interface.ts, domain-error.ts — the only shared code domain may import
+    clock/             system.clock.ts, fake.clock.ts
+    config/            env.schema.ts, config.service.ts
+    db/                prisma.client.ts, unit-of-work.ts, pg-error.ts
+    http/              app.types.ts, http-error.ts, error-status.ts, error-handler.ts, unwrap.ts,
+                       zod-dto.ts, session.ts
+    security/          password-hash.ts
+  seed/, seed.ts       idempotent seed (process entry + function)
+apps/web/src/          app/ (store, api, router, server-clock), pages/, components/, features/<module>/
+packages/contracts/    zod schemas, inferred types, error codes — used by api and web
 ```
 
-- Nest-style naming, enforced by `scripts/check-file-suffixes.mjs` inside `apps/api/src/modules`: a suffix pins the layer (`entity|vo|errors|interface|policy` → domain, `service` → application, `repository|adapter` → infrastructure, `controller|dto|plugin` → presentation, `<module>.module.ts` at the module root) and a layer accepts only its own suffixes.
-- Controllers are classes with `register(app: FastifyInstance)`.
-- DTOs are classes over zod schemas from `packages/contracts`, created by the single utility `zodDto(schema)`. The SPA imports the same schemas for forms and RTK Query types.
+- A file lies only in its role folder, and the suffix pins the folder in both directions
+  (`*.mapper.ts` only in `presentation/mappers/` and nothing else there). Enforced by
+  `scripts/check-file-suffixes.mjs` inside `npm run lint`. `index.ts` is the only suffix-less file,
+  one per layer; it exports the layer's public types and classes, and imports between layers go
+  through it. Specs sit next to the file they test.
+- Services return `Result`. Controllers call the service, pass the `Result` through the single
+  `unwrap()` in `shared/http` (code → status table in `error-status.ts`) and hand the value to a
+  mapper; mappers turn entities into response DTOs, controllers never assemble responses by hand.
+- DTOs are classes over zod schemas from `packages/contracts`, created by the single utility
+  `zodDto(schema)`; the SPA imports the same schemas.
+- Controllers are classes with `register(app)`; modules return their controllers, AppModule registers them.
 - Dependency rule (enforced by `eslint-plugin-boundaries`, proven by `npm run lint:probes`):
   - `domain` → own `domain`, `shared/core` only.
   - `application` → own `domain`, own `application`, `shared/*`.
   - `infrastructure` → own `domain`, `application`, `infrastructure`, `shared/*`.
-  - `presentation` → own `domain`, `application`, `presentation`, `shared/*`, `contracts`.
+  - `presentation` → own `domain`, `application`, `presentation`, `shared/*`, `contracts`
+    (never `infrastructure`; `presentation/mappers → infrastructure` has its own probe).
   - `<module>.module.ts` → anything in its own module, other modules' `*.module.ts`, `shared/*`.
-  - `app.ts`/`main.ts` → `*.module.ts`, `shared/*`.
+  - `app.module.ts`, `main.ts`, `seed/` → `*.module.ts`, `shared/*`.
   - `shared/*` never imports a module. `shared/core` imports only `shared/core`.
-- Manual DI in `*.module.ts`, no container.
+- Cross-module data access happens through SQL on shared tables inside the owning use case
+  (checkout converts a reservation in its own transaction), never through another module's classes.
 
 ## 4. Typing and lint
 
