@@ -14,7 +14,7 @@ export class PurchaseController implements Controller {
     app.get(
       '/api/me/purchases',
       {
-        preHandler: this.guards.requireSession,
+        preValidation: this.guards.requireSession,
         schema: { response: { 200: PurchaseListDto.schema } },
       },
       async (request) => toPurchaseList(await this.purchases.listMine(currentPlayer(request).id)),

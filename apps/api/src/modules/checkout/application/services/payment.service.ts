@@ -21,6 +21,12 @@ export interface PaymentServiceDependencies {
   readonly orders: OrderRepository;
 }
 
+export interface PaymentCreation {
+  readonly payment: Payment;
+  // false when an existing payment for the reservation was returned (idempotent repeat)
+  readonly created: boolean;
+}
+
 export interface PaymentWithOrder {
   readonly payment: Payment;
   readonly order: Order | null;
@@ -32,12 +38,14 @@ export class PaymentService {
   // One payment per reservation; a repeated or concurrent call returns the existing one (R9).
   // Lock order: payments (by reservation) -> reservations -> payments again. The second look
   // after the reservation lock is what makes two parallel clicks converge on one row.
-  create(playerId: string, reservationId: string): Promise<Result<Payment, CheckoutError>> {
+  create(playerId: string, reservationId: string): Promise<Result<PaymentCreation, CheckoutError>> {
     const now = this.deps.clock.now();
-    return this.deps.uow.run(async (tx) => {
+    return this.deps.uow.run<PaymentCreation, CheckoutError>(async (tx) => {
       const existing = await tx.payments.lockByReservation(reservationId);
       if (existing !== null)
-        return existing.playerId === playerId ? ok(existing) : err(reservationNotFound());
+        return existing.playerId === playerId
+          ? ok({ payment: existing, created: false })
+          : err(reservationNotFound());
 
       const reservation = await tx.fulfilment.lockAndInspect(reservationId);
       if (reservation?.playerId !== playerId) return err(reservationNotFound());
@@ -46,7 +54,7 @@ export class PaymentService {
       }
 
       const raced = await tx.payments.lockByReservation(reservationId);
-      if (raced !== null) return ok(raced);
+      if (raced !== null) return ok({ payment: raced, created: false });
 
       const payment = Payment.pending({
         id: this.deps.ids.next(),
@@ -59,7 +67,7 @@ export class PaymentService {
         createdAt: now,
       });
       await tx.payments.insert(payment);
-      return ok(payment);
+      return ok({ payment, created: true });
     });
   }
 

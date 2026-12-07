@@ -20,7 +20,7 @@ export class ReservationController implements Controller {
     app.post(
       '/api/reservations',
       {
-        preHandler: this.guards.requireSession,
+        preValidation: this.guards.requireSession,
         schema: { body: CreateReservationDto.schema, response: { 201: ReservationViewDto.schema } },
       },
       async (request, reply) => {
@@ -36,7 +36,7 @@ export class ReservationController implements Controller {
     app.get(
       '/api/reservations/:id',
       {
-        preHandler: this.guards.requireSession,
+        preValidation: this.guards.requireSession,
         schema: {
           params: ReservationIdParamsDto.schema,
           response: { 200: ReservationViewDto.schema },
@@ -52,7 +52,7 @@ export class ReservationController implements Controller {
     app.get(
       '/api/me/reservations',
       {
-        preHandler: this.guards.requireSession,
+        preValidation: this.guards.requireSession,
         schema: { response: { 200: ReservationListDto.schema } },
       },
       async (request) =>

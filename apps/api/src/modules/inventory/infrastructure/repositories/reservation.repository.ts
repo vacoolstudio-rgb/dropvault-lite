@@ -1,3 +1,4 @@
+import { InvariantViolation } from '../../../../shared/core/invariant-violation.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   PG_FOREIGN_KEY_VIOLATION,
@@ -17,7 +18,8 @@ import {
   soldOut,
 } from '../../domain/index.js';
 
-interface LimitRow {
+interface OfferRow {
+  opens_at: Date;
   per_player_limit: number | null;
 }
 interface UsedRow {
@@ -38,10 +40,15 @@ export class PrismaReservationRepository implements ReservationRepository {
   async reserve(command: ReserveCommand): Promise<Result<Reservation, InventoryError>> {
     const { reservationId, offerId, playerId, qty, now, expiresAt } = command;
 
-    const limitRows = await this.db.$queryRaw<LimitRow[]>`
-      SELECT per_player_limit FROM offer_inventory WHERE offer_id = ${offerId}::uuid`;
-    const limitRow = limitRows[0];
+    // Fast refusals before any write: an unknown or not-yet-open offer leaves no dead tuple behind.
+    // The conditional UPDATE below stays the only guard of stock and time.
+    const offers = await this.db.$queryRaw<OfferRow[]>`
+      SELECT o.opens_at, i.per_player_limit
+      FROM offers o JOIN offer_inventory i ON i.offer_id = o.id
+      WHERE o.id = ${offerId}::uuid`;
+    const limitRow = offers[0];
     if (limitRow === undefined) return err(offerNotFound());
+    if (limitRow.opens_at.getTime() > now.getTime()) return err(offerNotOpen());
 
     try {
       await this.db.$executeRaw`
@@ -110,8 +117,8 @@ export class PrismaReservationRepository implements ReservationRepository {
       RETURNING agg.q, (SELECT COUNT(*)::int FROM agg) AS expected`;
     const expected = rows[0]?.expected ?? 0;
     if (rows.length !== expected) {
-      throw new Error(
-        `invariant: releaseExpired updated ${rows.length} of ${expected} inventory rows`,
+      throw new InvariantViolation(
+        `releaseExpired updated ${rows.length} of ${expected} inventory rows`,
       );
     }
     let released = 0;

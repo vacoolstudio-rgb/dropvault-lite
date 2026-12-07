@@ -1,5 +1,5 @@
 import type { PlayerRole } from '@dropvault/contracts';
-import type { FastifyReply, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
+import type { FastifyReply, FastifyRequest, preValidationAsyncHookHandler } from 'fastify';
 
 import { HttpError } from './http-error.js';
 
@@ -20,9 +20,11 @@ declare module 'fastify' {
 // Resolves the signed cookie to a player. Provided by the identity module, used by every module.
 export type SessionResolver = (playerId: string) => Promise<SessionPlayer | null>;
 
+// Registered as preValidation: authentication comes before body validation, so an anonymous caller
+// always gets 401 and never a 400 that describes the expected body.
 export interface SessionGuards {
-  readonly requireSession: preHandlerAsyncHookHandler;
-  readonly requireRole: (role: PlayerRole) => preHandlerAsyncHookHandler;
+  readonly requireSession: preValidationAsyncHookHandler;
+  readonly requireRole: (role: PlayerRole) => preValidationAsyncHookHandler;
 }
 
 const unauthorized = (): HttpError => new HttpError(401, 'UNAUTHORIZED', 'Login required');
@@ -37,11 +39,11 @@ export function createSessionGuards(resolve: SessionResolver): SessionGuards {
     if (player === null) throw unauthorized();
     return player;
   };
-  const requireSession: preHandlerAsyncHookHandler = async (request) => {
+  const requireSession: preValidationAsyncHookHandler = async (request) => {
     request.sessionPlayer = await authenticate(request);
   };
   const requireRole =
-    (role: PlayerRole): preHandlerAsyncHookHandler =>
+    (role: PlayerRole): preValidationAsyncHookHandler =>
     async (request) => {
       const player = await authenticate(request);
       if (player.role !== role) throw new HttpError(403, 'FORBIDDEN', `Requires role ${role}`);
@@ -56,11 +58,22 @@ export function currentPlayer(request: FastifyRequest): SessionPlayer {
   return request.sessionPlayer;
 }
 
-export function setSessionCookie(reply: FastifyReply, playerId: string): void {
+export interface SessionCookieOptions {
+  readonly maxAgeSeconds: number;
+  readonly secure: boolean;
+}
+
+export function setSessionCookie(
+  reply: FastifyReply,
+  playerId: string,
+  options: SessionCookieOptions,
+): void {
   void reply.setCookie(SESSION_COOKIE, playerId, {
     signed: true,
     httpOnly: true,
     sameSite: 'lax',
+    secure: options.secure,
+    maxAge: options.maxAgeSeconds,
     path: '/',
   });
 }

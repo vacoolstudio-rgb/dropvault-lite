@@ -15,7 +15,7 @@ export class MockProviderController implements Controller {
     app.post(
       '/api/mock-provider/settle',
       {
-        preHandler: this.guards.requireSession,
+        preValidation: this.guards.requireSession,
         schema: { body: SettleBodyDto.schema, response: { 200: SettleResultDto.schema } },
       },
       async (request) => {

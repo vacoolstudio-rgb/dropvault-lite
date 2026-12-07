@@ -80,7 +80,8 @@ describe('checkout: payments and webhook', () => {
       headers: { cookie },
       payload: { reservationId: reservation.id },
     });
-    expect(again.statusCode).toBe(201);
+    // the idempotent repeat is a 200, the first creation a 201
+    expect(again.statusCode).toBe(200);
     expect(again.json<PaymentView>().id).toBe(payment.id);
     expect(await context.prisma.payment.count({ where: { reservationId: reservation.id } })).toBe(
       1,
@@ -91,7 +92,7 @@ describe('checkout: payments and webhook', () => {
     expect(fetched.json()).toEqual(payment);
   });
 
-  it('R9: two parallel payment requests for one reservation both answer 201 with the same id', async () => {
+  it('R9: two parallel payment requests for one reservation converge on one payment (201 + 200)', async () => {
     const player = await createPlayer(context.prisma);
     const offerId = await createOffer(context.prisma, { opensAt: T0, stockTotal: 5 });
     const cookie = cookieOf(player);
@@ -116,7 +117,7 @@ describe('checkout: payments and webhook', () => {
         payload: { reservationId },
       }),
     ]);
-    expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+    expect([first.statusCode, second.statusCode].toSorted((a, b) => a - b)).toEqual([200, 201]);
     expect(first.json<PaymentView>().id).toBe(second.json<PaymentView>().id);
     expect(await context.prisma.payment.count({ where: { reservationId } })).toBe(1);
   });
@@ -238,26 +239,90 @@ describe('checkout: payments and webhook', () => {
     expect(row.status).toBe('cancelled');
   });
 
-  it('rejects a bad signature with 401 and an unknown payment with 404, writing nothing to the inbox', async () => {
+  it('rejects a bad or missing signature with 401 and an unknown payment with 404, writing nothing to the inbox', async () => {
     const player = await createPlayer(context.prisma);
     const offerId = await createOffer(context.prisma, { opensAt: T0, stockTotal: 5 });
     const { payment } = await reserveAndPay(player, offerId, 1);
+    const inboxBefore = await context.prisma.webhookInbox.count();
 
-    const forged = event(payment.id, 'succeeded', '_forged');
-    const bad = await deliverWebhook(context.app, context.config, forged, 'deadbeef');
-    expect(bad.statusCode).toBe(401);
-    expect(bad.json()).toMatchObject({ error: { code: 'INVALID_SIGNATURE' } });
-    const missing = await deliverWebhook(context.app, context.config, forged);
-    expect(missing.statusCode).toBe(200);
-    expect(await context.prisma.webhookInbox.count({ where: { eventId: forged.eventId } })).toBe(1);
+    const forgedEvent = event(payment.id, 'succeeded', '_forged');
+    const badSignature = await deliverWebhook(context.app, context.config, forgedEvent, 'deadbeef');
+    expect(badSignature.statusCode).toBe(401);
+    expect(badSignature.json()).toMatchObject({ error: { code: 'INVALID_SIGNATURE' } });
 
-    const unknown = event('00000000-0000-0000-0000-000000000000', 'succeeded');
-    const notFound = await deliverWebhook(context.app, context.config, unknown);
-    expect(notFound.statusCode).toBe(404);
-    expect(notFound.json()).toMatchObject({ error: { code: 'PAYMENT_NOT_FOUND' } });
-    expect(await context.prisma.webhookInbox.count({ where: { eventId: unknown.eventId } })).toBe(
-      0,
+    const noHeader = await context.app.inject({
+      method: 'POST',
+      url: '/api/webhooks/payment',
+      payload: forgedEvent,
+    });
+    expect(noHeader.statusCode).toBe(401);
+
+    const unknownEvent = event('00000000-0000-0000-0000-000000000000', 'succeeded');
+    const unknownPayment = await deliverWebhook(context.app, context.config, unknownEvent);
+    expect(unknownPayment.statusCode).toBe(404);
+    expect(unknownPayment.json()).toMatchObject({ error: { code: 'PAYMENT_NOT_FOUND' } });
+
+    expect(await context.prisma.webhookInbox.count()).toBe(inboxBefore);
+  });
+
+  it('answers 400 to a webhook with a broken JSON body', async () => {
+    const response = await context.app.inject({
+      method: 'POST',
+      url: '/api/webhooks/payment',
+      headers: { 'content-type': 'application/json', 'x-signature': 'deadbeef' },
+      payload: '{"eventId": ',
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      error: { code: 'VALIDATION_ERROR', message: 'Malformed request' },
+    });
+  });
+
+  it('refuses an event id reused for another payment with 409 WEBHOOK_EVENT_MISMATCH', async () => {
+    const player = await createPlayer(context.prisma);
+    const offerId = await createOffer(context.prisma, { opensAt: T0, stockTotal: 5 });
+    const first = await reserveAndPay(player, offerId, 1);
+    const other = await createPlayer(context.prisma);
+    const second = await reserveAndPay(other, offerId, 1);
+    const shared: WebhookEvent = {
+      eventId: `evt_shared_${first.payment.id}`,
+      paymentId: first.payment.id,
+      status: 'succeeded',
+    };
+    const original = await deliverWebhook(context.app, context.config, shared);
+    expect(original.statusCode).toBe(200);
+
+    const reused = await deliverWebhook(context.app, context.config, {
+      ...shared,
+      paymentId: second.payment.id,
+    });
+    expect(reused.statusCode).toBe(409);
+    expect(reused.json()).toMatchObject({ error: { code: 'WEBHOOK_EVENT_MISMATCH' } });
+    const untouched = await getPayment(second.cookie, second.payment.id);
+    expect(untouched.json()).toMatchObject({ status: 'pending' });
+    expect(await context.prisma.order.count({ where: { paymentId: second.payment.id } })).toBe(0);
+  });
+
+  it('T1: the same event delivered twice in parallel creates one order and reports exactly one duplicate', async () => {
+    const player = await createPlayer(context.prisma);
+    const offerId = await createOffer(context.prisma, { opensAt: T0, stockTotal: 5 });
+    const { payment } = await reserveAndPay(player, offerId, 2);
+    const webhook = event(payment.id, 'succeeded');
+    const responses = await Promise.all([
+      deliverWebhook(context.app, context.config, webhook),
+      deliverWebhook(context.app, context.config, webhook),
+    ]);
+    expect(responses.map((response) => response.statusCode)).toEqual([200, 200]);
+    const duplicates = responses.map(
+      (response) => response.json<{ duplicate: boolean }>().duplicate,
     );
+    expect(duplicates.filter(Boolean)).toHaveLength(1);
+    expect(await context.prisma.order.count({ where: { paymentId: payment.id } })).toBe(1);
+    expect(await inventoryOf(context.prisma, offerId)).toEqual({
+      stockTotal: 5,
+      stockReserved: 0,
+      stockSold: 2,
+    });
   });
 
   it('R17: another player cannot read my payment', async () => {

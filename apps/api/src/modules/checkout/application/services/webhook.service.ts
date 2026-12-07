@@ -7,6 +7,7 @@ import type {
 
 import type { Clock } from '../../../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
+import { InvariantViolation } from '../../../../shared/core/invariant-violation.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   type CheckoutError,
@@ -14,6 +15,7 @@ import {
   Order,
   type Payment,
   paymentNotFound,
+  webhookEventMismatch,
   type WebhookSigner,
 } from '../../domain/index.js';
 import type { CheckoutTx, UnitOfWork } from '../interfaces/unit-of-work.interface.js';
@@ -28,7 +30,7 @@ export interface WebhookServiceDependencies {
 // Transition results are unwrapped here: the payment was just read as pending under FOR UPDATE,
 // so an Err means the model and the row disagree, which is a bug, not a request error.
 const settled = (result: Result<Payment, CheckoutError>): Payment => {
-  if (!result.ok) throw new Error(`invariant: ${result.error.message}`);
+  if (!result.ok) throw new InvariantViolation(result.error.message);
   return result.value;
 };
 
@@ -71,17 +73,18 @@ export class WebhookService {
       const payment = await tx.payments.lockById(event.paymentId);
       if (payment === null) return err(paymentNotFound());
 
-      const isNewEvent = await tx.inbox.record({
+      const recorded = await tx.inbox.record({
         eventId: event.eventId,
         paymentId: event.paymentId,
         status: event.status,
         receivedAt: now,
       });
-      if (!isNewEvent)
-        return ok({
-          outcome: (await tx.inbox.outcomeOf(event.eventId)) ?? 'ignored',
-          duplicate: true,
-        });
+      if (!recorded.recorded) {
+        // the same event id for another payment is a provider bug, not a duplicate to acknowledge
+        return recorded.paymentId === payment.id
+          ? ok({ outcome: recorded.outcome ?? 'ignored', duplicate: true })
+          : err(webhookEventMismatch());
+      }
 
       const outcome = await this.applyEffects(tx, payment, event.status, now);
       await tx.inbox.setOutcome(event.eventId, outcome);

@@ -1,7 +1,8 @@
 import { type DomainError, domainError } from '../../../shared/core/domain-error.js';
 
 export type CheckoutError = DomainError<
-  | 'NOT_FOUND'
+  | 'RESERVATION_NOT_FOUND'
+  | 'WEBHOOK_EVENT_MISMATCH'
   | 'RESERVATION_NOT_ACTIVE'
   | 'PAYMENT_NOT_FOUND'
   | 'PAYMENT_NOT_PENDING'
@@ -10,7 +11,9 @@ export type CheckoutError = DomainError<
 >;
 
 export const reservationNotFound = (): CheckoutError =>
-  domainError('NOT_FOUND', 'Reservation not found');
+  domainError('RESERVATION_NOT_FOUND', 'Reservation not found');
+export const webhookEventMismatch = (): CheckoutError =>
+  domainError('WEBHOOK_EVENT_MISMATCH', 'This event id was already delivered for another payment');
 export const reservationNotActive = (): CheckoutError =>
   domainError('RESERVATION_NOT_ACTIVE', 'The reservation is no longer active');
 export const paymentNotFound = (): CheckoutError =>

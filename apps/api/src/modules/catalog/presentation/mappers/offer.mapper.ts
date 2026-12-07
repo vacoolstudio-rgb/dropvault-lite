@@ -1,8 +1,9 @@
-import type { GameList, OfferList, OfferQuery, OfferView } from '@dropvault/contracts';
+import type { GameList, OfferDraft, OfferList, OfferQuery, OfferView } from '@dropvault/contracts';
 
 import {
   availableUnits,
   type Game,
+  type NewOffer,
   type Offer,
   type OfferListQuery,
   type OfferPage,
@@ -44,4 +45,16 @@ export const toOfferListQuery = (query: OfferQuery): OfferListQuery => ({
   ...(query.live !== undefined && { live: query.live }),
   page: query.page,
   pageSize: query.pageSize,
+});
+
+// Admin request body -> domain command (the contract type stays at the edge).
+export const toNewOffer = (draft: OfferDraft): NewOffer => ({
+  gameId: draft.gameId,
+  name: draft.name,
+  category: draft.category,
+  priceMinor: draft.priceMinor,
+  currency: draft.currency,
+  opensAt: new Date(draft.opensAt),
+  stockTotal: draft.stockTotal,
+  perPlayerLimit: draft.perPlayerLimit ?? null,
 });

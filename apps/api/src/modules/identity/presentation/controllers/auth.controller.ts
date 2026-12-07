@@ -2,6 +2,7 @@ import type { App, Controller } from '../../../../shared/http/app.types.js';
 import {
   clearSessionCookie,
   currentPlayer,
+  type SessionCookieOptions,
   type SessionGuards,
   setSessionCookie,
 } from '../../../../shared/http/session.js';
@@ -14,6 +15,7 @@ export class AuthController implements Controller {
   constructor(
     private readonly auth: AuthService,
     private readonly guards: SessionGuards,
+    private readonly cookie: SessionCookieOptions,
   ) {}
 
   register(app: App): void {
@@ -22,7 +24,7 @@ export class AuthController implements Controller {
       { schema: { body: LoginDto.schema, response: { 200: SessionResponseDto.schema } } },
       async (request, reply) => {
         const player = unwrap(await this.auth.login(request.body.username, request.body.password));
-        setSessionCookie(reply, player.id);
+        setSessionCookie(reply, player.id, this.cookie);
         return toSessionResponse(player);
       },
     );
@@ -35,7 +37,7 @@ export class AuthController implements Controller {
     app.get(
       '/api/auth/me',
       {
-        preHandler: this.guards.requireSession,
+        preValidation: this.guards.requireSession,
         schema: { response: { 200: SessionResponseDto.schema } },
       },
       (request) => toSessionResponse(currentPlayer(request)),

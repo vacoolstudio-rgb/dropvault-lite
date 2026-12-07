@@ -1,3 +1,5 @@
+import type { FastifyBaseLogger } from 'fastify';
+
 import type { Db, PrismaClient } from '../../../shared/db/prisma.client.js';
 import { TransactionRunner } from '../../../shared/db/transaction-runner.js';
 import type { ReservationFulfilment, UnitOfWork } from '../application/index.js';
@@ -11,8 +13,9 @@ export type FulfilmentFactory = (db: Db) => ReservationFulfilment;
 export function createCheckoutUnitOfWork(
   prisma: PrismaClient,
   fulfilmentFor: FulfilmentFactory,
+  log?: FastifyBaseLogger,
 ): UnitOfWork {
-  const runner = new TransactionRunner(prisma);
+  const runner = new TransactionRunner(prisma, log);
   return {
     run: (work) =>
       runner.run((db) =>

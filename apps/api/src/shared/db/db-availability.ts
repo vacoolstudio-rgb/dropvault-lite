@@ -1,7 +1,8 @@
 import { Prisma } from './prisma.client.js';
 
-// Prisma codes for "could not reach / lost / timed out on the database" (docs: P1xxx, P2024, P2028).
-const UNAVAILABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028']);
+// Prisma codes for "could not reach / lost / timed out on the database" (docs: P1xxx, P2024).
+// P2028 (transaction timeout, lock wait) is deliberately not here: it is a 500 worth seeing.
+const UNAVAILABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
 const UNAVAILABLE_TEXTS = [
   "can't reach database server",
   'server closed the connection',

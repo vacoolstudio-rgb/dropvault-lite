@@ -1,3 +1,4 @@
+import { InvariantViolation } from '../../../../shared/core/invariant-violation.js';
 import type { Db } from '../../../../shared/db/prisma.client.js';
 import type {
   InspectedReservation,
@@ -54,7 +55,9 @@ export class PrismaReservationFulfilment implements ReservationFulfilment {
       UPDATE offer_inventory SET stock_reserved = stock_reserved - ${row.qty}, stock_sold = stock_sold + ${row.qty}
       WHERE offer_id = ${row.offer_id}::uuid AND stock_reserved >= ${row.qty}`;
     if (sold !== 1)
-      throw new Error(`invariant: converting reservation ${reservationId} found no reserved units`);
+      throw new InvariantViolation(
+        `converting reservation ${reservationId} found no reserved units`,
+      );
     return true;
   }
 
@@ -69,7 +72,9 @@ export class PrismaReservationFulfilment implements ReservationFulfilment {
       UPDATE offer_inventory SET stock_reserved = stock_reserved - ${row.qty}
       WHERE offer_id = ${row.offer_id}::uuid AND stock_reserved >= ${row.qty}`;
     if (returned !== 1)
-      throw new Error(`invariant: releasing reservation ${reservationId} found no reserved units`);
+      throw new InvariantViolation(
+        `releasing reservation ${reservationId} found no reserved units`,
+      );
     return true;
   }
 }

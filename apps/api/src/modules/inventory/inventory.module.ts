@@ -1,3 +1,5 @@
+import type { FastifyBaseLogger } from 'fastify';
+
 import type { ConfigService } from '../../shared/config/config.service.js';
 import type { Clock } from '../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
@@ -28,6 +30,7 @@ export interface InventoryModuleDependencies {
   readonly ids: IdGenerator;
   readonly config: ConfigService;
   readonly guards: SessionGuards;
+  readonly log: FastifyBaseLogger;
 }
 
 export function createInventoryModule({
@@ -36,11 +39,12 @@ export function createInventoryModule({
   ids,
   config,
   guards,
+  log,
 }: InventoryModuleDependencies): InventoryModule {
   const reservationService = new ReservationService({
     clock,
     ids,
-    uow: createInventoryUnitOfWork(prisma),
+    uow: createInventoryUnitOfWork(prisma, log),
     repository: new PrismaReservationRepository(prisma),
     ttlMinutes: config.get('RESERVATION_TTL_MINUTES'),
   });

@@ -1,15 +1,16 @@
-import type { ApiError } from '@dropvault/contracts';
+import type { ApiError, ErrorCode } from '@dropvault/contracts';
 import {
   hasZodFastifySchemaValidationErrors,
   isResponseSerializationError,
 } from 'fastify-type-provider-zod';
 
+import { InvariantViolation } from '../core/invariant-violation.js';
 import { isDatabaseUnavailable } from '../db/db-availability.js';
 
 import type { App } from './app.types.js';
 import { HttpError } from './http-error.js';
 
-const body = (code: ApiError['error']['code'], message: string, details?: unknown): ApiError => ({
+const body = (code: ErrorCode, message: string, details?: unknown): ApiError => ({
   error: details === undefined ? { code, message } : { code, message, details },
 });
 
@@ -21,12 +22,27 @@ const statusOf = (error: unknown): number =>
     ? error.statusCode
     : 500;
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Error');
+// What a 5xx log line may carry: never a Prisma meta or a request body.
+const loggable = (error: unknown): Record<string, unknown> => {
+  if (!(error instanceof Error)) return { name: 'unknown', message: String(error) };
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    ...(code !== undefined && { code }),
+  };
+};
 
-const CLIENT_ERROR_CODES: Readonly<Record<number, ApiError['error']['code']>> = {
-  401: 'UNAUTHORIZED',
-  403: 'FORBIDDEN',
-  404: 'NOT_FOUND',
+// Fastify's own 4xx (parse errors, limits) become a canonical body with a fixed, safe message.
+const CLIENT_ERRORS: Readonly<Record<number, { code: ErrorCode; message: string }>> = {
+  400: { code: 'VALIDATION_ERROR', message: 'Malformed request' },
+  401: { code: 'UNAUTHORIZED', message: 'Login required' },
+  403: { code: 'FORBIDDEN', message: 'Forbidden' },
+  404: { code: 'NOT_FOUND', message: 'Not found' },
+  413: { code: 'VALIDATION_ERROR', message: 'Payload too large' },
+  415: { code: 'VALIDATION_ERROR', message: 'Unsupported media type' },
+  429: { code: 'VALIDATION_ERROR', message: 'Too many requests' },
 };
 
 // Every error leaves through here with the canonical body (docs/PLAN.md §2).
@@ -40,6 +56,11 @@ export function registerErrorHandling(app: App): void {
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof HttpError) {
       void reply.status(error.status).send(body(error.code, error.message, error.details));
+      return;
+    }
+    if (error instanceof InvariantViolation) {
+      request.log.fatal(loggable(error), 'invariant violated');
+      void reply.status(500).send(body('INTERNAL', 'Internal error'));
       return;
     }
     if (hasZodFastifySchemaValidationErrors(error)) {
@@ -58,24 +79,27 @@ export function registerErrorHandling(app: App): void {
       return;
     }
     if (isDatabaseUnavailable(error)) {
-      request.log.error({ err: error }, 'database unavailable');
+      request.log.error(loggable(error), 'database unavailable');
       void reply
         .status(503)
         .send(body('SERVICE_UNAVAILABLE', 'The service is temporarily unavailable, try again'));
       return;
     }
     if (isResponseSerializationError(error)) {
-      request.log.error({ err: error }, 'response does not match its schema');
+      request.log.error(loggable(error), 'response does not match its schema');
       void reply.status(500).send(body('INTERNAL', 'Internal error'));
       return;
     }
     const status = statusOf(error);
     if (status >= 500) {
-      request.log.error({ err: error }, 'unhandled error');
+      request.log.error(loggable(error), 'unhandled error');
       void reply.status(500).send(body('INTERNAL', 'Internal error'));
       return;
     }
-    const code = CLIENT_ERROR_CODES[status] ?? 'VALIDATION_ERROR';
-    void reply.status(status).send(body(code, messageOf(error)));
+    const client = CLIENT_ERRORS[status] ?? {
+      code: 'VALIDATION_ERROR',
+      message: 'Request rejected',
+    };
+    void reply.status(status).send(body(client.code, client.message));
   });
 }

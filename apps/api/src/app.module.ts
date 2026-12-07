@@ -1,4 +1,4 @@
-import { healthResponseSchema } from '@dropvault/contracts';
+import { apiErrorSchema, healthResponseSchema, SERVER_TIME_HEADER } from '@dropvault/contracts';
 import { fastifyCookie } from '@fastify/cookie';
 import { fastify } from 'fastify';
 import {
@@ -21,8 +21,25 @@ import type { PrismaClient } from './shared/db/prisma.client.js';
 import type { App } from './shared/http/app.types.js';
 import { registerErrorHandling } from './shared/http/error-handler.js';
 
-// Every response carries the server's clock; the SPA derives all countdowns from it.
-export const SERVER_TIME_HEADER = 'x-server-time';
+const READY_TIMEOUT_MS = 1000;
+
+async function isDatabaseAnswering(prisma: PrismaClient, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  try {
+    const isUp = async (): Promise<boolean> => {
+      await prisma.$queryRaw`SELECT 1`;
+      return true;
+    };
+    return await Promise.race([isUp(), timeout]);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface AppOptions {
   readonly config: ConfigService;
@@ -59,18 +76,36 @@ export class AppModule {
         ok: true as const,
       }),
     );
+    // readiness: the database answers SELECT 1 within a second; compose waits on this one.
+    app.get(
+      '/api/ready',
+      {
+        logLevel: 'silent',
+        schema: { response: { 200: healthResponseSchema, 503: apiErrorSchema } },
+      },
+      async (_request, reply) => {
+        const isReady = await isDatabaseAnswering(prisma, READY_TIMEOUT_MS);
+        if (!isReady) void reply.status(503);
+        return isReady
+          ? { ok: true as const }
+          : {
+              error: { code: 'SERVICE_UNAVAILABLE' as const, message: 'Database is not reachable' },
+            };
+      },
+    );
 
     // Order matters: identity goes first because it owns the session guards that every other
     // module receives as a dependency; inventory needs only identity and exports the fulfilment
     // port; checkout receives that port, so it comes after inventory and never the other way
     // round. Catalog only reads over the same tables (plus admin creates), so it goes last.
-    const identity = createIdentityModule({ prisma });
+    const identity = createIdentityModule({ prisma, config });
     const inventory = createInventoryModule({
       prisma,
       clock,
       ids,
       config,
       guards: identity.guards,
+      log: app.log,
     });
     const checkout = createCheckoutModule({
       prisma,
@@ -79,6 +114,7 @@ export class AppModule {
       config,
       guards: identity.guards,
       fulfilmentFor: inventory.fulfilmentFor,
+      log: app.log,
     });
     const catalog = createCatalogModule({ prisma, clock, ids, guards: identity.guards });
     for (const module of [identity, inventory, checkout, catalog]) {

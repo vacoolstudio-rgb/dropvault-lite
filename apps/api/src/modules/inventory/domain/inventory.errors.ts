@@ -6,7 +6,7 @@ export type InventoryError = DomainError<
   | 'SOLD_OUT'
   | 'ALREADY_RESERVED'
   | 'PLAYER_LIMIT_EXCEEDED'
-  | 'NOT_FOUND'
+  | 'RESERVATION_NOT_FOUND'
 >;
 
 export const offerNotFound = (): InventoryError =>
@@ -19,4 +19,4 @@ export const alreadyReserved = (): InventoryError =>
 export const playerLimitExceeded = (limit: number): InventoryError =>
   domainError('PLAYER_LIMIT_EXCEEDED', `This offer allows at most ${limit} units per player`);
 export const reservationNotFound = (): InventoryError =>
-  domainError('NOT_FOUND', 'Reservation not found');
+  domainError('RESERVATION_NOT_FOUND', 'Reservation not found');

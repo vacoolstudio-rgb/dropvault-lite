@@ -6,6 +6,7 @@ export {
   providerDeliveryFailed,
   reservationNotActive,
   reservationNotFound,
+  webhookEventMismatch,
 } from './checkout.errors.js';
 export { Order, type OrderProps } from './entities/order.entity.js';
 export { Payment, type PaymentProps } from './entities/payment.entity.js';
@@ -21,5 +22,6 @@ export type { OrderRepository } from './repositories/order.repository.interface.
 export type { PaymentRepository } from './repositories/payment.repository.interface.js';
 export type {
   InboxEntry,
+  RecordResult,
   WebhookInboxRepository,
 } from './repositories/webhook-inbox.repository.interface.js';

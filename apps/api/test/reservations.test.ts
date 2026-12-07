@@ -85,6 +85,8 @@ describe('inventory: reservations', () => {
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({ error: { code: 'OFFER_NOT_OPEN' } });
     expect(await inventoryOf(context.prisma, offerId)).toMatchObject({ stockReserved: 0 });
+    // the refusal happens before the INSERT: no dead tuple in reservations
+    expect(await context.prisma.reservation.count({ where: { offerId } })).toBe(0);
   });
 
   it('R8: one active reservation per player and offer; GET /api/me/reservations shows the live one', async () => {
@@ -126,7 +128,7 @@ describe('inventory: reservations', () => {
       headers: { cookie: sessionCookie(context.config, other.id) },
     });
     expect(response.statusCode).toBe(404);
-    expect(response.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    expect(response.json()).toMatchObject({ error: { code: 'RESERVATION_NOT_FOUND' } });
   });
 
   it('R21: the per-player limit is enforced inside the reservation transaction', async () => {

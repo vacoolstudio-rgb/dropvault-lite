@@ -136,7 +136,7 @@ Per-line disables present in commit 1, each with its reason in place: `unicorn/p
 ## 5. Env
 
 - At most 12 variables. One zod schema in `apps/api/src/shared/config/env.schema.ts`. A typed `ConfigService` is the only reader of `process.env`.
-- Current set (9): `NODE_ENV`, `PORT`, `DATABASE_URL`, `DB_POOL_MAX`, `SESSION_SECRET`, `WEBHOOK_SECRET`, `RESERVATION_TTL_MINUTES` (default 5), `SWEEP_INTERVAL_SECONDS`, `LOG_LEVEL`.
+- Current set (11): `NODE_ENV`, `PORT`, `DATABASE_URL`, `DB_POOL_MAX`, `SESSION_SECRET`, `WEBHOOK_SECRET`, `RESERVATION_TTL_MINUTES` (default 5), `SWEEP_INTERVAL_SECONDS`, `LOG_LEVEL`, `SESSION_TTL_HOURS` (default 24), `COOKIE_SECURE` (default false; set true behind an https proxy).
 
 ## 6. Tests
 

@@ -57,12 +57,12 @@ describe('seed (R4)', () => {
 
   it('includes at least one drop opening 2 minutes after seed time', async () => {
     const games = await prisma.game.findMany({ where: { name: { in: SEED_GAMES } } });
-    const demo = await prisma.offer.count({
-      where: {
-        gameId: { in: games.map((game) => game.id) },
-        opensAt: new Date(clock.now().getTime() + DEMO_DROP_DELAY_MS),
-      },
+    const offers = await prisma.offer.findMany({
+      where: { gameId: { in: games.map((game) => game.id) } },
     });
-    expect(demo).toBeGreaterThanOrEqual(1);
+    const demo = offers.filter(
+      (offer) => offer.opensAt.getTime() === offer.createdAt.getTime() + DEMO_DROP_DELAY_MS,
+    );
+    expect(demo.length).toBeGreaterThanOrEqual(1);
   });
 });

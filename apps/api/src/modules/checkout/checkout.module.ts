@@ -1,3 +1,5 @@
+import type { FastifyBaseLogger } from 'fastify';
+
 import type { ConfigService } from '../../shared/config/config.service.js';
 import type { Clock } from '../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
@@ -42,11 +44,12 @@ export interface CheckoutModuleDependencies {
   readonly guards: SessionGuards;
   // inventory's port, handed over by the composition root
   readonly fulfilmentFor: FulfilmentFactory;
+  readonly log: FastifyBaseLogger;
 }
 
 export function createCheckoutModule(deps: CheckoutModuleDependencies): CheckoutModule {
-  const { prisma, clock, ids, config, guards, fulfilmentFor } = deps;
-  const uow = createCheckoutUnitOfWork(prisma, fulfilmentFor);
+  const { prisma, clock, ids, config, guards, fulfilmentFor, log } = deps;
+  const uow = createCheckoutUnitOfWork(prisma, fulfilmentFor, log);
   const payments = new PrismaPaymentRepository(prisma);
   const orders = new PrismaOrderRepository(prisma);
   const signer = new HmacWebhookSigner(config.get('WEBHOOK_SECRET'));

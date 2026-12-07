@@ -27,6 +27,8 @@ COPY apps/api/prisma.config.ts apps/api/
 RUN cd apps/api && npx prisma generate
 COPY --from=build /app/packages/contracts/dist packages/contracts/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
+RUN chown -R node:node /app
+USER node
 EXPOSE 3000
 WORKDIR /app/apps/api
 # migrate -> seed (idempotent) -> serve

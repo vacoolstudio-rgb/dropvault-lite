@@ -14,7 +14,7 @@ export class AdminOrderController implements Controller {
     app.get(
       '/api/admin/orders',
       {
-        preHandler: this.guards.requireRole('admin'),
+        preValidation: this.guards.requireRole('admin'),
         schema: {
           querystring: AdminOrderQueryDto.schema,
           response: { 200: AdminOrderListDto.schema },

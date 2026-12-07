@@ -174,6 +174,7 @@ describe('purchases and admin (R16, R17, R23)', () => {
       payload: { ...draft, gameId: '00000000-0000-0000-0000-000000000000' },
     });
     expect(unknownGame.statusCode).toBe(404);
+    expect(unknownGame.json()).toMatchObject({ error: { code: 'GAME_NOT_FOUND' } });
 
     const offerId = await createOffer(context.prisma, {
       opensAt: T0,

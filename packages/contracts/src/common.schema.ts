@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Every API response carries the server's clock in this header; the SPA derives all countdowns from it.
+export const SERVER_TIME_HEADER = 'x-server-time';
+
 export const uuidSchema = z.uuid();
 export const idParamsSchema = z.object({ id: uuidSchema });
 export type IdParams = z.infer<typeof idParamsSchema>;

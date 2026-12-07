@@ -306,3 +306,67 @@ against the code and a clean-volume compose run; final report._
 
 финальный отчёт: список всех коммитов с хэшами и временем, итоговое число тестов и проб, что из брифа покрыто чем, known limitations одним списком. push не делать.
 ```
+
+## 10 — Audit triage: commits 13–16 and optional A–D (2026-12-08, commit 13)
+
+_Gloss: triage of a parallel code audit — commit 13 fix(api) in a 30-minute box (engines node >=22,
+reserve refuses before INSERT, inbox event/payment mismatch → 409, session cookie maxAge and Secure
+from two new variables, InvariantViolation with whitelisted 5xx logging and a fixed 4xx table,
+RESERVATION_NOT_FOUND / GAME_NOT_FOUND, P2028 out of the 503 set plus GET /api/ready, one transaction
+retry on deadlock/serialization, 201/200 on POST /api/payments, seed isolation, SERVER_TIME_HEADER in
+contracts, USER node, T1/T2/T4/T6 tests); commit 14 fix(web); commit 15 caching (Cache-Control table,
+ETag, TtlCache, nginx, keepUnusedDataFor); commit 16 docs; optional A–D only if time remains before
+01:30. Full gate per commit, AI_LOG in the same commit, no push._
+
+```text
+финальный отчёт принят. параллельный аудит кода дал список находок; ниже триаж: что чиним, что записываем как решение, что отклонено. push по-прежнему не делать. каждый коммит — полный gate, AI_LOG дополняется в том же коммите, этот промпт — в коммите 13.
+
+коммит 13, fix(api), бокс 30 минут
+1 engines: в package.json стоит node >=26 при engine-strict=true в .npmrc — ревьюер с Node 22 или 24 не поставит зависимости. поставить engines.node >=22, образ оставить node:26-alpine, README: «Node 22+»; проверить, что ничего в коде не требует 26 (process.loadEnvFile есть с 20.12)
+2 reserve(): INSERT идёт до проверки opens_at, каждый отказ «ещё не открылось» оставляет мёртвый кортеж в reservations и двух партиальных индексах ровно в момент дропа. первый SELECT читать как JOIN offers + offer_inventory (opens_at, per_player_limit); opens_at > now → Err OFFER_NOT_OPEN до INSERT. условный UPDATE остаётся единственным стражем стока и времени, предварительная проверка — только быстрый отказ; тест R3 должен подтвердить, что строки в reservations не появилось
+3 inbox: ON CONFLICT по event_id с другим payment_id сейчас возвращает чужой исход как duplicate. при конфликте сравнивать payment_id записанной строки → 409 WEBHOOK_EVENT_MISMATCH (код в contracts); заодно record + outcomeOf одним INSERT … ON CONFLICT DO NOTHING RETURNING плюс один SELECT только на конфликте. тест
+4 сессия: куке добавить maxAge из SESSION_TTL_HOURS (новая переменная, default 24) и secure из COOKIE_SECURE (auto | true | false, default auto = NODE_ENV === 'production' && не localhost … нет, проще: default false, в compose явно false с комментарием). это 11-я переменная из 12. PLAN/README: «Secure включается переменной за https-прокси» становится правдой. случайный session id с таблицей сессий не делаем — записать в known limitations: logout не отзывает куку до истечения TTL
+5 ошибки: класс InvariantViolation в shared/core; все throw new Error('invariant…') в репозиториях и в WebhookService.settled() → InvariantViolation; обработчик логирует их уровнем fatal с полями { name, message, stack } без Prisma meta и отвечает 500 INTERNAL; остальные 5xx тоже логируются по белому списку полей; 4xx не-HttpError (413, 415, 429) → фиксированная таблица статус → код и безопасное сообщение, сырой текст Fastify наружу не уходит
+6 коды ошибок: NOT_FOUND разбить на RESERVATION_NOT_FOUND и GAME_NOT_FOUND (contracts, ERROR_STATUS, SPA ветвится только по коду, тесты поправить); createOffer принимает доменную команду через маппер, а не OfferDraft из contracts
+7 db-availability: P2028 убрать из набора «база недоступна» — это таймаут транзакции и lock wait, маскировать его в 503 нельзя; добавить GET /api/ready: SELECT 1 под таймаутом 1 с → 200 или 503, logLevel silent; compose healthcheck переводить на /api/ready; /api/health остаётся liveness
+8 TransactionRunner: один повтор при 40P01 и 40001 (deadlock, serialization) с логом; тест с подменой runner-а или unit на функцию классификации
+9 POST /api/payments: сервис возвращает { payment, created }, контроллер отдаёт 201 на созданный и 200 на существующий; тест R9 обновить
+10 мелочи: сид выполняет $transaction с явным ReadCommitted как требует §2; SERVER_TIME_HEADER переезжает в contracts и импортируется оттуда и API, и SPA; Dockerfile api: USER node в runtime-слое; FK webhook_inbox(payment_id) без индекса оставляем, по нему никто не читает — строка в PLAN
+11 тесты: T1 — параллельная доставка одного события Promise.all([deliver, deliver]) → один заказ, ровно один duplicate: true; T2 — тест «без записи в inbox при 401» проверяет count до и после, отдельный случай вообще без заголовка подписи, переменные названы по смыслу; T4 — TRUNCATE всех таблиц CASCADE в globalSetup перед прогоном; T6 частично — 401 без куки на каждом приватном маршруте одним параметризованным тестом, вебхук с битым JSON → 400, X-Server-Time на любом ответе, логин alice и bob с паролем из сида
+
+коммит 14, fix(web), бокс 20 минут
+1 session.slice: me.matchRejected обнуляет игрока только при status 401; сетевой сбой при возврате во вкладку не должен разлогинивать
+2 base-query: ретраи только для GET; POST никогда (504 после коммита даёт второй дроп у админа, FETCH_ERROR после резерва даёт 409 при реально созданной брони)
+3 base-query: при PARSING_ERROR смотреть originalStatus — HTML 502/504 от nginx должны ретраиться как 5xx и показываться как «сервис недоступен», а не Request failed (PARSING_ERROR)
+4 settle инвалидирует ещё и 'Reservation' — после оплаты страница оффера до 5 секунд показывает Reserved / Pay now для уже сконвертированной брони; CLAUDE.md §7 поправить
+5 на me.matchRejected с 401 инвалидировать приватные теги без Session (пассивное истечение сессии не чистит кэш прошлого игрока)
+6 OfferFilters: draft поиска синхронизировать с prop q (Back и клик «Drops» оставляют старый текст); busy у формы брони только isLoading, не isFetching на каждом полле
+7 границы URL как в контракте: page clamp ≤ 100, gameId только uuid, q ≤ 100 символов — молча нормализуются, а не 400-баннер; Pager знает предел страниц
+8 pending-платёж: опрос раз в секунду не дольше 2 минут, потом раз в 5 секунд; в покупках у pending ссылка «Continue payment» на /pay/:id
+9 формы и маршруты: «Deliver again» disabled при refund_required; DropForm: пустая цена не превращается в 0 (required и валидация до Number), ошибки без path показываются общим баннером, форма сбрасывается после успеха; редирект на логин сохраняет search; errorElement на дочерних роутах, чтобы шапка оставалась, без сырого error.message; ошибка logout показывается; подпись у фильтра дат «UTC day»
+10 мёртвый код и дубли: MAX_QTY и QTY_OPTIONS из RESERVATION_MAX_QTY контрактов; liveReservationFor, isPaymentTerminal, isServerTimeSynced удалить, если используются только тестами
+11 store.spec: убрать setTimeout(20), ждать конкретный переход статуса запроса или vi.useFakeTimers с runAllTimersAsync
+
+коммит 15, feat(api,web): кэширование, бокс 25 минут
+1 политика Cache-Control одной таблицей в shared/http/cache-policy.ts и одним onSend-хуком: /api/games → public, max-age=60, stale-while-revalidate=300; GET /api/offers и /api/offers/:id → private, no-cache с ETag; всё остальное под /api → no-store. интеграционный тест по одному запросу каждого класса
+2 ETag для каталога через @fastify/etag (weak, по телу); тест: 200 с ETag, повтор с If-None-Match → 304 без тела и с X-Server-Time; после брони ETag меняется. serverTime остаётся в заголовке, в тело не попадает
+3 порт TtlCache<K, V> в shared/core на Clock (get/set/delete, без Date.now), InMemoryTtlCache в shared/cache с ограничением размера, unit-тест с FakeClock
+4 resolveSession через TtlCache на 30 секунд по id игрока, logout удаляет ключ; тест: удалённый игрок проходит до истечения TTL и получает 401 после сдвига FakeClock; известное ограничение записать
+5 listGames через тот же TtlCache на 60 секунд
+6 nginx: location /assets/ { try_files $uri =404; Cache-Control public, max-age=31536000, immutable }; index.html → no-cache; X-Content-Type-Options nosniff; resolver 127.0.0.11 valid=10s и upstream через переменную в proxy_pass, чтобы пересоздание api не давало 502 до рестарта web; /favicon.ico → 204
+7 SPA: keepUnusedDataFor по классам: games 600, offers/offer 60, приватные 30, payment 0 — строкой в CLAUDE.md §7
+8 DECISIONS «Caching during a live drop» переписать под сделанное, не длиннее 15 строк: что никогда и каким заголовком принуждено, что валидируется, что кэшируется и на сколько, кэш в процессе и его цена
+
+коммит 16, docs, бокс 15 минут
+1 DECISIONS AI workflow: «every prompt verbatim in the commit it produced» неправда для коммитов 10 и 11 — написать как есть: кроме записей 8–9, см. пометки в AI_LOG
+2 README: откуда берётся dropvault_test (init-скрипт compose при первом создании volume; если db поднимали раньше — down -v или создать базу руками), Node 22+, строка «first to pay inside the window wins», optional «live stock» = done via polling, /api/ready и /api/health
+3 CLAUDE.md: дерево web привести к факту (features/, shared/, app/), пути per-line disables, описание lint-probes, формулировки lock order («повторная проверка платежа после блокировки брони допустима») и READ COMMITTED (сид теперь явный); PLAN §2/§3/§8: POST /api/admin/offers даёт 404 GAME_NOT_FOUND, stockReserved в OfferView, page/pageSize в admin orders, enum вместо text CHECK, порядок транзакции резерва после правки 13.2, убрать маршрут /reservations/:id из списка SPA
+4 known limitations одним списком: нет рейт-лимитинга (решение: конфликт с тестом на 200 параллельных и один IP за docker-мостом; план — @fastify/rate-limit на логин по ip+username и на reserve по игроку), logout не отзывает куку до TTL, свипер без LIMIT, один экземпляр, журнал доставок в памяти страницы, Order.refundRequired не вводился
+5 docker compose down -v && up --build с чистого тома, сценарий README проходит, gate, коммит
+
+опционально, только после коммита 16 и только если до 01:30 есть время; каждый — отдельный коммит с боксом, при красном gate или выходе из бокса — git checkout . и не коммитить:
+А богатый домен inventory (аудит A1), 20 минут: Reservation.open(...) и ReservationPolicy.check(limit, used, qty) в domain, репозиторий сводится к insert() и acquireStock() → 'acquired' | 'not_open' | 'sold_out'; поведение и тесты R3/R5/R8/R18/R21 без изменений
+Б транспортный шов settle (B4, T3), 15 минут: порт WebhookTransport у адаптера провайдера, HTTP-реализация по умолчанию, в тестах in-process через app.inject; URL вебхука собирает композиционный корень; тесты: владелец, 502 при отказе доставки, не-2xx
+В лимит только на логин, 10 минут: @fastify/rate-limit на POST /api/auth/login, 10 в минуту по ip+username, 429 с Retry-After, в тестах выключен через env; остальных лимитов нет — по решению выше
+Г OpenAPI из схем роутов (из прошлого промпта), 10 минут
+```

@@ -1,3 +1,4 @@
+import type { ConfigService } from '../../shared/config/config.service.js';
 import type { PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
 import { createSessionGuards, type SessionGuards } from '../../shared/http/session.js';
@@ -12,8 +13,18 @@ export interface IdentityModule {
   readonly authService: AuthService;
 }
 
-export function createIdentityModule({ prisma }: { prisma: PrismaClient }): IdentityModule {
+export function createIdentityModule({
+  prisma,
+  config,
+}: {
+  prisma: PrismaClient;
+  config: ConfigService;
+}): IdentityModule {
   const authService = new AuthService(new PrismaPlayerRepository(prisma));
   const guards = createSessionGuards((playerId) => authService.resolveSession(playerId));
-  return { controllers: [new AuthController(authService, guards)], guards, authService };
+  const cookie = {
+    maxAgeSeconds: config.get('SESSION_TTL_HOURS') * 3600,
+    secure: config.get('COOKIE_SECURE'),
+  };
+  return { controllers: [new AuthController(authService, guards, cookie)], guards, authService };
 }

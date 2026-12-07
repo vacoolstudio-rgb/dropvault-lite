@@ -15,13 +15,19 @@ export class PaymentController implements Controller {
     app.post(
       '/api/payments',
       {
-        preHandler: this.guards.requireSession,
-        schema: { body: PaymentRequestDto.schema, response: { 201: PaymentViewDto.schema } },
+        preValidation: this.guards.requireSession,
+        schema: {
+          body: PaymentRequestDto.schema,
+          response: { 200: PaymentViewDto.schema, 201: PaymentViewDto.schema },
+        },
       },
       async (request, reply) => {
         const player = currentPlayer(request);
-        const payment = unwrap(await this.payments.create(player.id, request.body.reservationId));
-        void reply.status(201);
+        const { payment, created } = unwrap(
+          await this.payments.create(player.id, request.body.reservationId),
+        );
+        // 201 for the payment just created, 200 for the idempotent repeat
+        void reply.status(created ? 201 : 200);
         return toPaymentView(payment, null);
       },
     );
@@ -29,7 +35,7 @@ export class PaymentController implements Controller {
     app.get(
       '/api/payments/:id',
       {
-        preHandler: this.guards.requireSession,
+        preValidation: this.guards.requireSession,
         schema: { params: PaymentIdParamsDto.schema, response: { 200: PaymentViewDto.schema } },
       },
       async (request) => {

@@ -1,3 +1,4 @@
+import { SERVER_TIME_HEADER } from '@dropvault/contracts';
 import type {
   BaseQueryFn,
   FetchArgs,
@@ -12,7 +13,6 @@ import { syncServerTime } from '../time/server-clock.js';
 import { requestFailure, toRequestFailure } from './api-error.js';
 import { sessionExpired } from './session-events.js';
 
-const SERVER_TIME_HEADER = 'x-server-time';
 // Relative in the browser; absolute in node so the unit tests can stub fetch.
 const BASE_URL = 'location' in globalThis ? '/api' : 'http://localhost/api';
 const ME_URL = 'auth/me';

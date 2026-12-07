@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { OfferCategory } from '@prisma/client';
 
 import type { Clock } from '../shared/core/clock.interface.js';
-import type { PrismaClient } from '../shared/db/prisma.client.js';
+import { Prisma, type PrismaClient } from '../shared/db/prisma.client.js';
 import { hashPassword } from '../shared/security/password-hash.js';
 
 // eslint-disable-next-line sonarjs/no-hardcoded-passwords -- demo login for the seeded players, documented in README
@@ -89,29 +89,32 @@ export async function runSeed(prisma: PrismaClient, clock: Clock): Promise<SeedS
     }),
   );
 
-  await prisma.$transaction(async (tx) => {
-    await tx.player.createMany({ data: players });
-    await tx.game.createMany({ data: games });
-    await tx.offer.createMany({
-      data: offers.map((offer) => ({
-        id: offer.id,
-        gameId: offer.gameId,
-        name: offer.name,
-        category: offer.category,
-        priceMinor: offer.priceMinor,
-        currency: offer.currency,
-        opensAt: offer.opensAt,
-        createdAt: offer.createdAt,
-      })),
-    });
-    await tx.offerInventory.createMany({
-      data: offers.map((offer) => ({
-        offerId: offer.id,
-        stockTotal: offer.stockTotal,
-        perPlayerLimit: offer.perPlayerLimit,
-      })),
-    });
-  });
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.player.createMany({ data: players });
+      await tx.game.createMany({ data: games });
+      await tx.offer.createMany({
+        data: offers.map((offer) => ({
+          id: offer.id,
+          gameId: offer.gameId,
+          name: offer.name,
+          category: offer.category,
+          priceMinor: offer.priceMinor,
+          currency: offer.currency,
+          opensAt: offer.opensAt,
+          createdAt: offer.createdAt,
+        })),
+      });
+      await tx.offerInventory.createMany({
+        data: offers.map((offer) => ({
+          offerId: offer.id,
+          stockTotal: offer.stockTotal,
+          perPlayerLimit: offer.perPlayerLimit,
+        })),
+      });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+  );
 
   return { skipped: false, players: players.length, games: games.length, offers: offers.length };
 }
