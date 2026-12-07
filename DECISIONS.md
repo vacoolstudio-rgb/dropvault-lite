@@ -1,13 +1,11 @@
 # Decisions
 
-The three decisions the brief asks for, caching during a drop, and the AI workflow. File paths are
-given so each claim can be checked against the code.
+The three decisions the brief asks for, caching, and the AI workflow; paths point at the code.
 
 ## 1. Inventory and concurrency
 
-Options considered: (a) one atomic conditional `UPDATE` with the invariant in `WHERE`;
-(b) `SELECT … FOR UPDATE` and a check in code; (c) optimistic `version` column with retry;
-(d) a Redis Lua script.
+Options: (a) one atomic conditional `UPDATE` with the invariant in `WHERE`; (b) `SELECT … FOR
+UPDATE` and a check in code; (c) an optimistic `version` column with retry; (d) a Redis Lua script.
 
 Choice: (a). `offer_inventory` holds `stock_total`, `stock_reserved`, `stock_sold`. A reservation
 is `INSERT reservations` followed by
@@ -46,8 +44,7 @@ Trade-off: displayed availability may lag by one sweep interval; losers pay one 
 
 ## 3. Webhooks
 
-Options considered for idempotency: (a) an inbox table keyed by `eventId`; (b) a status check on
-the payment only; (c) both in one transaction.
+Options for idempotency: (a) an inbox keyed by `eventId`; (b) a payment status check only; (c) both.
 
 Choice: (c), in this order: verify the HMAC-SHA256 signature over `eventId.paymentId.status`
 before any transaction; then `SELECT … FROM payments WHERE id = $p FOR UPDATE` (an unknown payment
@@ -66,35 +63,39 @@ Code: `apps/api/src/modules/checkout/application/services/webhook.service.ts`,
 
 ## Caching during a live drop
 
-- Cache freely: the games list, the offer catalogue metadata (names, prices, opening times), the
-  SPA bundle — none of it changes while a drop runs.
-- Never cache: `available` / `stock_reserved` counters, the player's live reservations, payment
-  status — the SPA reads them straight from the API with short polls and the API reads them from
-  the row the transactions write.
-- In between: the offer list may be a few seconds stale (polled every 5 s); the reserve button is
-  never decided from it, only the server's conditional `UPDATE` is.
+- Never, enforced by `Cache-Control: no-store`: everything personal or transactional — session,
+  reservations, payments, purchases, admin orders, the webhook. Neither the browser nor a proxy keeps it.
+- Validated, never trusted stale: `GET /api/offers` and `/api/offers/:id` go out as
+  `private, no-cache` with a weak ETag; a repeat with `If-None-Match` costs a 304 and no body, and
+  a reservation changes the ETag because the counters are in the body. The Reserve button is never
+  decided from a cached list, only by the conditional `UPDATE` on the server.
+- Cached briefly: `GET /api/games` is `public, max-age=60, stale-while-revalidate=300`; hashed SPA
+  bundles are `immutable` for a year and `index.html` is `no-cache` (nginx).
+- In process, behind the `TtlCache` port on the `Clock`: resolved sessions for 30 s per player (a
+  deleted or demoted player is accepted for up to 30 s, logout evicts at once), games for 60 s.
+- SPA cache lifetimes after the last subscriber leaves: games 600 s, offers 60 s, private data 30 s,
+  payment 0. The price: the catalogue can lag by one poll interval; stock itself never does.
 
 ## AI workflow
 
 Claude Code was the main development tool. `CLAUDE.md` holds the six invariants, the technical
-rules (time only through a `Clock` port, conditional updates, lock order, `Result` instead of
-throws), the module layout with lint-enforced boundaries and probe files that must fail, and the
-front-end working agreement. `docs/PLAN.md` was written and approved before the first line of
-code; every commit ran the same gate (lint, boundary probes, prettier, typecheck, tests) and
-`AI_LOG.md` carries every prompt verbatim in the commit it produced.
+rules (time through a `Clock` port, conditional updates, lock order, `Result` instead of throws),
+the lint-enforced module boundaries with probe files that must fail, and the front-end agreement.
+`docs/PLAN.md` was approved before the first line of code; every commit ran the same gate (lint,
+probes, prettier, typecheck, tests); `AI_LOG.md` carries every prompt verbatim in the commit it
+produced, except entries 8–9, which landed one commit late (see their headings).
 
 Two real cases where Claude was wrong. First, the initial `POST /api/payments` (commit 4) checked
-for an existing payment before locking the reservation row, so two parallel clicks on "Pay" both
-passed the check, the second `INSERT` hit the unique index and the recovery `SELECT` ran in a
-transaction Postgres had already aborted — a 500 instead of the same payment twice. The review of
-commits 2–5 caught it by reading the lock sequence (`AI_LOG.md`, prompt 5, item 4); commit 6
-re-checks the payment after the reservation lock and the test "two parallel payment requests …
-both answer 201 with the same id" in `apps/api/test/checkout.test.ts` pins it.
+for an existing payment before locking the reservation row: two parallel clicks on "Pay" both passed
+the check, the second `INSERT` hit the unique index and the recovery `SELECT` ran in an already
+aborted transaction — a 500 instead of the same payment twice. The review of commits 2–5 caught it
+by reading the lock sequence (`AI_LOG.md`, prompt 5, item 4); commit 6 re-checks the payment after
+the reservation lock and the parallel-payment test in `apps/api/test/checkout.test.ts` pins it.
 
 Second, the SPA's 401 handling: a listener invalidated the `Session` tag — the very tag the
-rejected `auth/me` query still provided (RTK Query records `providesTags` on rejection too). Every
-anonymous load refetched `auth/me` in a loop at about 100 requests per second. Tests and the gate
-never saw it because no test started the whole application; the live run caught it in the Network
-tab and the api log. Commit 11 keeps `Session` out of the 401 invalidation, guards `sessionExpired`
-behind "not auth/me" and "a player is signed in", and the regression test in
-`apps/web/src/app/store.spec.ts` asserts that a 401 from `me` starts no new request.
+rejected `auth/me` query still provided (RTK Query records `providesTags` on rejection too), so
+every anonymous load refetched `auth/me` in a loop at about 100 requests per second. Tests and the
+gate never saw it because no test started the whole application; the live run caught it in the
+Network tab and the api log. Commit 11 keeps `Session` out of the 401 invalidation, guards
+`sessionExpired` behind "not auth/me" and "a player is signed in"; `apps/web/src/app/store.spec.ts`
+asserts that a 401 from `me` starts no new request.

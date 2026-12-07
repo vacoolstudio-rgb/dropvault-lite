@@ -186,6 +186,8 @@ Per-line disables present in commit 1, each with its reason in place: `unicorn/p
 - Polling: offer list 5 s, offer page 2 s, pending payment 1 s and 0 once terminal; the interval is
   derived from the cached status by a function (`paymentPollMs`), never toggled in an effect;
   nothing polls in a hidden tab (`skipPollingIfUnfocused`, `setupListeners` for visibilitychange).
+- Cache lifetimes (`keepUnusedDataFor`, seconds after the last subscriber leaves): games 600,
+  offers and offer 60, private data (session, reservations, purchases, admin orders) 30, payment 0.
 - Formatting: `Intl`, `en-US`, the device time zone; minor units by currency from `Intl`
   (USD 2, JPY 0), never a hard-coded `/100`.
 

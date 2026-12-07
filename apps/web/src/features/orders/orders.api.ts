@@ -8,6 +8,7 @@ export const ordersApi = api.injectEndpoints({
     purchases: build.query<PurchaseList, void>({
       query: () => 'me/purchases',
       extraOptions: { schema: purchaseListSchema },
+      keepUnusedDataFor: 30,
       providesTags: ['Purchases'],
     }),
   }),

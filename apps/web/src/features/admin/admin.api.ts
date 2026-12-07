@@ -19,6 +19,7 @@ export const adminApi = api.injectEndpoints({
     adminOrders: build.query<AdminOrderList, PaginationQuery>({
       query: (params) => ({ url: 'admin/orders', params }),
       extraOptions: { schema: adminOrderListSchema },
+      keepUnusedDataFor: 30,
       providesTags: ['AdminOrders'],
     }),
   }),

@@ -9,6 +9,7 @@ export const authApi = api.injectEndpoints({
     me: build.query<SessionResponse, void>({
       query: () => 'auth/me',
       extraOptions: { schema: sessionResponseSchema },
+      keepUnusedDataFor: 30,
       // a rejected `me` must not provide Session, or any invalidation would refetch it in a loop
       providesTags: (result) => (result === undefined ? [] : ['Session']),
     }),

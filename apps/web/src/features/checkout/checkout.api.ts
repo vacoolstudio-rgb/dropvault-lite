@@ -19,6 +19,7 @@ export const checkoutApi = api.injectEndpoints({
     payment: build.query<PaymentView, string>({
       query: (id) => `payments/${id}`,
       extraOptions: { schema: paymentViewSchema },
+      keepUnusedDataFor: 0,
       providesTags: (_result, _error, id) => [{ type: 'Payment', id }],
     }),
     // The mock provider: it delivers the webhook, which is what actually changes the payment.

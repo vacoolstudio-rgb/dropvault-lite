@@ -17,11 +17,13 @@ export const catalogApi = api.injectEndpoints({
     games: build.query<GameList, void>({
       query: () => 'games',
       extraOptions: { schema: gameListSchema },
+      keepUnusedDataFor: 600,
       providesTags: ['Games'],
     }),
     offers: build.query<OfferList, OfferQueryArgs>({
       query: (params) => ({ url: 'offers', params }),
       extraOptions: { schema: offerListSchema },
+      keepUnusedDataFor: 60,
       providesTags: (result) => [
         'Offers',
         ...(result?.items.map((offer) => ({ type: 'Offer' as const, id: offer.id })) ?? []),
@@ -30,6 +32,7 @@ export const catalogApi = api.injectEndpoints({
     offer: build.query<OfferView, string>({
       query: (id) => `offers/${id}`,
       extraOptions: { schema: offerViewSchema },
+      keepUnusedDataFor: 60,
       providesTags: (_result, _error, id) => [{ type: 'Offer', id }],
     }),
   }),

@@ -1,4 +1,5 @@
 import { err, ok, type Result } from '../../../../shared/core/result.js';
+import type { TtlCache } from '../../../../shared/core/ttl-cache.interface.js';
 import type { SessionPlayer } from '../../../../shared/http/session.js';
 import { isPasswordMatch } from '../../../../shared/security/password-hash.js';
 import {
@@ -15,7 +16,11 @@ const toSession = (player: Player): SessionPlayer => ({
 });
 
 export class AuthService {
-  constructor(private readonly players: PlayerRepository) {}
+  constructor(
+    private readonly players: PlayerRepository,
+    // resolved sessions are cached briefly: one lookup per player per TTL, not per request
+    private readonly sessions: TtlCache<string, SessionPlayer>,
+  ) {}
 
   async login(username: string, password: string): Promise<Result<SessionPlayer, IdentityError>> {
     const player = await this.players.findByUsername(username);
@@ -24,9 +29,19 @@ export class AuthService {
     return isMatch ? ok(toSession(player)) : err(invalidCredentials());
   }
 
-  // Cookie value -> player; null means the session is stale or forged.
+  // Cookie value -> player; null means the session is stale or forged. A player deleted or
+  // demoted after login is still accepted until the cache entry expires (known limitation).
   async resolveSession(playerId: string): Promise<SessionPlayer | null> {
+    const cached = this.sessions.get(playerId);
+    if (cached !== undefined) return cached;
     const player = await this.players.findById(playerId);
-    return player === null ? null : toSession(player);
+    if (player === null) return null;
+    const session = toSession(player);
+    this.sessions.set(playerId, session);
+    return session;
+  }
+
+  forget(playerId: string): void {
+    this.sessions.delete(playerId);
   }
 }

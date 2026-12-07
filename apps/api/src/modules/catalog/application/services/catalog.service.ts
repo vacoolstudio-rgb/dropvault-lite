@@ -1,6 +1,7 @@
 import type { Clock } from '../../../../shared/core/clock.interface.js';
 import type { IdGenerator } from '../../../../shared/core/id-generator.interface.js';
 import { err, ok, type Result } from '../../../../shared/core/result.js';
+import type { TtlCache } from '../../../../shared/core/ttl-cache.interface.js';
 import {
   type CatalogError,
   type Game,
@@ -21,13 +22,19 @@ export interface CatalogServiceDependencies {
   readonly offers: OfferRepository;
   readonly offerList: OfferListReader;
   readonly games: GameRepository;
+  readonly gamesCache: TtlCache<'all', readonly Game[]>;
 }
 
 export class CatalogService {
   constructor(private readonly deps: CatalogServiceDependencies) {}
 
-  listGames(): Promise<readonly Game[]> {
-    return this.deps.games.findAll();
+  // the games list changes only when an admin adds one: served from a short cache
+  async listGames(): Promise<readonly Game[]> {
+    const cached = this.deps.gamesCache.get('all');
+    if (cached !== undefined) return cached;
+    const games = await this.deps.games.findAll();
+    this.deps.gamesCache.set('all', games);
+    return games;
   }
 
   listOffers(query: OfferListQuery): Promise<OfferPage> {

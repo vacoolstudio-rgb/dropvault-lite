@@ -14,6 +14,7 @@ export const reservationsApi = api.injectEndpoints({
     myReservations: build.query<ReservationList, void>({
       query: () => 'me/reservations',
       extraOptions: { schema: reservationListSchema },
+      keepUnusedDataFor: 30,
       providesTags: ['Reservation'],
     }),
     reserve: build.mutation<ReservationView, ReserveBody>({

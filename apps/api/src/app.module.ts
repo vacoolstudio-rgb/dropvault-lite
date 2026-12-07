@@ -1,5 +1,6 @@
 import { apiErrorSchema, healthResponseSchema, SERVER_TIME_HEADER } from '@dropvault/contracts';
 import { fastifyCookie } from '@fastify/cookie';
+import { fastifyEtag } from '@fastify/etag';
 import { fastify } from 'fastify';
 import {
   serializerCompiler,
@@ -19,6 +20,7 @@ import type { Clock } from './shared/core/clock.interface.js';
 import type { IdGenerator } from './shared/core/id-generator.interface.js';
 import type { PrismaClient } from './shared/db/prisma.client.js';
 import type { App } from './shared/http/app.types.js';
+import { registerCachePolicy } from './shared/http/cache-policy.js';
 import { registerErrorHandling } from './shared/http/error-handler.js';
 
 const READY_TIMEOUT_MS = 1000;
@@ -59,7 +61,10 @@ export class AppModule {
     app.setValidatorCompiler(validatorCompiler);
     app.setSerializerCompiler(serializerCompiler);
     await app.register(fastifyCookie, { secret: config.get('SESSION_SECRET') });
+    // weak ETag over the body; the catalogue revalidates with If-None-Match -> 304
+    await app.register(fastifyEtag, { weak: true });
     registerErrorHandling(app);
+    registerCachePolicy(app);
 
     app.addHook('onRequest', (_request, reply, done) => {
       void reply.header(SERVER_TIME_HEADER, clock.now().toISOString());
@@ -98,7 +103,7 @@ export class AppModule {
     // module receives as a dependency; inventory needs only identity and exports the fulfilment
     // port; checkout receives that port, so it comes after inventory and never the other way
     // round. Catalog only reads over the same tables (plus admin creates), so it goes last.
-    const identity = createIdentityModule({ prisma, config });
+    const identity = createIdentityModule({ prisma, config, clock });
     const inventory = createInventoryModule({
       prisma,
       clock,

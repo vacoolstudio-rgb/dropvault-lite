@@ -2,6 +2,7 @@ import type { App, Controller } from '../../../../shared/http/app.types.js';
 import {
   clearSessionCookie,
   currentPlayer,
+  SESSION_COOKIE,
   type SessionCookieOptions,
   type SessionGuards,
   setSessionCookie,
@@ -29,7 +30,11 @@ export class AuthController implements Controller {
       },
     );
 
-    app.post('/api/auth/logout', async (_request, reply) => {
+    app.post('/api/auth/logout', async (request, reply) => {
+      // drop the cached session of whoever is logging out; anonymous callers still get a 204
+      const raw = request.cookies[SESSION_COOKIE];
+      const unsigned = raw === undefined ? undefined : request.unsignCookie(raw);
+      if (unsigned?.valid) this.auth.forget(unsigned.value);
       clearSessionCookie(reply);
       await reply.status(204).send();
     });
