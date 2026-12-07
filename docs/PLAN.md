@@ -29,7 +29,7 @@ invariant 3 (without it the webhook can be forged from the browser). README list
 - **R20** (5) Given an empty machine with Docker / When `docker compose up --build` / Then db, api (migrate + seed + serve) and web are up; README lists test logins and what was cut.
 - **R21** (6, optional) Given an offer with `perPlayerLimit = L` / When a player's converted + active units plus qty would exceed L / Then 409 `PLAYER_LIMIT_EXCEEDED`, checked inside the reservation transaction; covered by an integration test. _Done: commit 3, `reservations.test.ts` R21._
 - **R22** (6, optional) Given a succeeded payment / When the receipt renders / Then a QR code encoding the order id is drawn locally (qrcode.react), no external service. _Done: commit 8 (`Receipt`, `PurchaseItem`)._
-- **R23** (6, optional) Given a seeded player with role `admin` / When they open `/admin` / Then they can create a drop (`POST /api/admin/offers`) and see all orders (`GET /api/admin/orders`); non-admins get 403, role comes from the session. _API side done: commit 5, `purchases-admin.test.ts` R23; the page comes in commit 9._
+- **R23** (6, optional) Given a seeded player with role `admin` / When they open `/admin` / Then they can create a drop (`POST /api/admin/offers`) and see all orders (`GET /api/admin/orders`); non-admins get 403, role comes from the session. _Done: commit 5 (`purchases-admin.test.ts` R23) + commit 9 (`/admin` page, role-gated route and header link)._
 - **R24** (3, derived) Given any response / When it is sent / Then it carries `X-Server-Time` from Clock; all countdowns and "open/closed" states in the SPA derive from it via one ticking source.
 
 ## 2. API

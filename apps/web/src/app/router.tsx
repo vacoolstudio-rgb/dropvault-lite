@@ -29,6 +29,7 @@ const PurchasesPage = lazyPage(
   () => import('../features/orders/PurchasesPage.js'),
   'PurchasesPage',
 );
+const AdminPage = lazyPage(() => import('../features/admin/AdminPage.js'), 'AdminPage');
 
 export const router = createBrowserRouter([
   {
@@ -48,6 +49,10 @@ export const router = createBrowserRouter([
           { path: 'payments/:id', element: <PaymentPage /> },
           { path: 'me/purchases', element: <PurchasesPage /> },
         ],
+      },
+      {
+        element: <RequireAuth requiredRole="admin" />,
+        children: [{ path: 'admin', element: <AdminPage /> }],
       },
       { path: '*', element: <NotFoundPage /> },
     ],
