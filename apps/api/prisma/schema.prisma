@@ -1,0 +1,148 @@
+// Timestamps and ids are set by the application (Clock port, randomUUID): no now() or defaults in the DB.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PlayerRole {
+  player
+  admin
+}
+
+enum OfferCategory {
+  currency_pack
+  skin
+  bundle
+}
+
+enum ReservationStatus {
+  active
+  expired
+  converted
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  succeeded
+  failed
+  refund_required
+}
+
+model Player {
+  id           String        @id @db.Uuid
+  username     String        @unique
+  passwordHash String        @map("password_hash")
+  role         PlayerRole
+  createdAt    DateTime      @map("created_at") @db.Timestamptz
+  reservations Reservation[]
+  payments     Payment[]
+  orders       Order[]
+
+  @@map("players")
+}
+
+model Game {
+  id     String  @id @db.Uuid
+  name   String  @unique
+  offers Offer[]
+
+  @@map("games")
+}
+
+model Offer {
+  id           String          @id @db.Uuid
+  gameId       String          @map("game_id") @db.Uuid
+  game         Game            @relation(fields: [gameId], references: [id])
+  name         String
+  category     OfferCategory
+  priceMinor   Int             @map("price_minor")
+  currency     String          @db.Char(3)
+  opensAt      DateTime        @map("opens_at") @db.Timestamptz
+  createdAt    DateTime        @map("created_at") @db.Timestamptz
+  inventory    OfferInventory?
+  reservations Reservation[]
+  payments     Payment[]
+  orders       Order[]
+
+  @@index([opensAt])
+  @@map("offers")
+}
+
+model OfferInventory {
+  offerId        String @id @map("offer_id") @db.Uuid
+  offer          Offer  @relation(fields: [offerId], references: [id])
+  stockTotal     Int    @map("stock_total")
+  stockReserved  Int    @default(0) @map("stock_reserved")
+  stockSold      Int    @default(0) @map("stock_sold")
+  perPlayerLimit Int?   @map("per_player_limit")
+
+  @@map("offer_inventory")
+}
+
+model Reservation {
+  id        String            @id @db.Uuid
+  offerId   String            @map("offer_id") @db.Uuid
+  offer     Offer             @relation(fields: [offerId], references: [id])
+  playerId  String            @map("player_id") @db.Uuid
+  player    Player            @relation(fields: [playerId], references: [id])
+  qty       Int
+  status    ReservationStatus
+  expiresAt DateTime          @map("expires_at") @db.Timestamptz
+  createdAt DateTime          @map("created_at") @db.Timestamptz
+  payment   Payment?
+
+  @@map("reservations")
+}
+
+model Payment {
+  id            String         @id @db.Uuid
+  reservationId String         @unique @map("reservation_id") @db.Uuid
+  reservation   Reservation    @relation(fields: [reservationId], references: [id])
+  playerId      String         @map("player_id") @db.Uuid
+  player        Player         @relation(fields: [playerId], references: [id])
+  offerId       String         @map("offer_id") @db.Uuid
+  offer         Offer          @relation(fields: [offerId], references: [id])
+  qty           Int
+  amountMinor   Int            @map("amount_minor")
+  currency      String         @db.Char(3)
+  status        PaymentStatus
+  createdAt     DateTime       @map("created_at") @db.Timestamptz
+  updatedAt     DateTime       @map("updated_at") @db.Timestamptz
+  order         Order?
+  inboxEvents   WebhookInbox[]
+
+  @@map("payments")
+}
+
+model Order {
+  id          String   @id @db.Uuid
+  paymentId   String   @unique @map("payment_id") @db.Uuid
+  payment     Payment  @relation(fields: [paymentId], references: [id])
+  playerId    String   @map("player_id") @db.Uuid
+  player      Player   @relation(fields: [playerId], references: [id])
+  offerId     String   @map("offer_id") @db.Uuid
+  offer       Offer    @relation(fields: [offerId], references: [id])
+  qty         Int
+  amountMinor Int      @map("amount_minor")
+  currency    String   @db.Char(3)
+  createdAt   DateTime @map("created_at") @db.Timestamptz
+
+  @@index([createdAt, id])
+  @@map("orders")
+}
+
+model WebhookInbox {
+  eventId    String   @id @map("event_id")
+  paymentId  String   @map("payment_id") @db.Uuid
+  payment    Payment  @relation(fields: [paymentId], references: [id])
+  status     String
+  outcome    String?
+  receivedAt DateTime @map("received_at") @db.Timestamptz
+
+  @@map("webhook_inbox")
+}

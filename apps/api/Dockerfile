@@ -11,7 +11,7 @@ RUN npm ci
 COPY tsconfig.base.json ./
 COPY packages/contracts packages/contracts
 COPY apps/api apps/api
-RUN npx tsc -b apps/api/tsconfig.build.json
+RUN cd apps/api && npx prisma generate && cd ../.. && npx tsc -b apps/api/tsconfig.build.json
 
 FROM node:26-alpine
 ENV NODE_ENV=production CI=true
@@ -22,7 +22,12 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
 RUN npm ci --omit=dev --workspace apps/api --workspace packages/contracts
+COPY apps/api/prisma apps/api/prisma
+COPY apps/api/prisma.config.ts apps/api/
+RUN cd apps/api && npx prisma generate
 COPY --from=build /app/packages/contracts/dist packages/contracts/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
 EXPOSE 3000
-CMD ["node", "apps/api/dist/main.js"]
+WORKDIR /app/apps/api
+# migrate -> seed (idempotent) -> serve
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/seed.js && node dist/main.js"]

@@ -88,3 +88,31 @@ and commit message, commit._
 после правок: git init в /Users/vacool/WebstormProjects/payhub/commit_test_task, скаффолд по CLAUDE.md — workspaces, tsconfig.base со всем списком флагов, eslint со всем списком плагинов и --max-warnings 0, prettier, vitest с проектами unit и integration, lint:probes, husky + lint-staged + commitlint, docker-compose с postgres, api и web (nginx), Dockerfile, .env.example, .nvmrc. npm audit чистый. покажи мне: итоговый tsconfig.base.json, список выключенных правил линта с причиной каждого, вывод lint:probes (должен упасть) и вывод lint на пустом проекте (должен пройти).
 в первый коммит входят CLAUDE.md, docs/PLAN.md с правками, AI_LOG.md с промптами 1–2 дословно. прогони полный gate, покажи diffstat и сообщение коммита, коммить.
 ```
+
+## 3 — Commits 2–5 with hard time boxes (2026-12-07, logged in commit 2)
+
+_Gloss: retry only after a real release (as planned), deviations 1–6 accepted; implement commits 2–5
+without approval pauses under hard boxes (15/30/30/20 min), closing a slice with the minimal green
+variant if a box overruns; detailed content of each commit, execution rules (full gate after every
+commit, stop only on a test red twice, a deviation from PLAN or an invariant at risk), AI_LOG and PLAN
+updates per commit, final report with R → test → commit, deferred list and actual times._
+
+```text
+по пункту 4 согласен: повтор только если releaseExpired что-то вернул, как записано в плане. остальные отклонения 1–6 принимаю, менять ничего не нужно.
+
+реализация по PLAN.md, коммиты 2–5, без пауз на одобрение. время пошло: коммит 1 занял час вместо 30 минут, поэтому боксы жёсткие — 2: 15 минут, 3: 30, 4: 30, 5: 20. если бокс выходит — закрывай слайс минимальным зелёным вариантом, остальное в список отложенного, и дальше по плану.
+
+2 prisma 7.10.1 + адаптер pg с max из DB_POOL_MAX, prisma.config.ts, схема из §3 плана, миграция с ручным SQL (CHECK, partial unique index, индексы); после неё prisma migrate diff от базы к схеме даёт пустой скрипт — покажи. сид: 2 игрока (alice admin, bob), 2 игры, 3 категории, 40 офферов с opensAt относительно SystemClock, минимум один открывается через 2 минуты после сида; сид идемпотентен (пропуск, если игры уже есть). migrate deploy + seed в старте api-контейнера. в тестах база dropvault_test, миграции накатываются тестовым setup
+
+3 сначала identity, он нужен броням: guard по подписанной куке, POST /api/auth/login (scrypt), logout, GET /api/auth/me, тестовый helper, который логинит игрока и отдаёт куку. единый обработчик ошибок с каноническим телом из §2 плана и zod-ошибки → 400 тоже здесь. потом inventory по §3 плана: тесты красные → реализация → зелёные. обязательные тесты: R18 (200 игроков, созданных тестом, 20 юнитов → ровно 20 и stock_reserved = 20), R7 с FakeClock (истекла → releaseExpired → юниты вернулись, повторная бронь проходит), R8 (409 ALREADY_RESERVED, GET /api/me/reservations отдаёт живую бронь), R21 (лимит на игрока внутри транзакции), R3 (OFFER_NOT_OPEN до opens_at). свипер на setInterval, в тестах не стартует
+
+4 checkout по D3: POST /api/payments (повтор отдаёт тот же платёж), GET /api/payments/:id только владельцу, вебхук с проверкой HMAC до транзакции, затем payment FOR UPDATE → inbox ON CONFLICT → эффекты → исход; settle мок-провайдера с одним POST на 127.0.0.1:PORT и 502 при неудаче. тесты: R12 (тот же eventId дважды → один заказ, duplicate: true), R19 полный сценарий с FakeClock, R13 (успех после истечения → refund_required, заказа нет, юниты в стоке), R14 (провал → cancelled, юниты вернулись сразу), неверная подпись → 401, неизвестный платёж → 404 без записей в inbox. тесты бьют в вебхук напрямую с валидной подписью, settle не трогают
+
+5 каталог: GET /api/games, GET /api/offers с q, gameId, category, opensFrom, opensTo, live, page, pageSize и стабильной сортировкой, GET /api/offers/:id с available; GET /api/me/purchases; admin: POST /api/admin/offers и GET /api/admin/orders, 403 без роли. тест R17: чужая бронь, платёж и покупки → 404, 401 без куки. R2 и R16 тестами на фильтры и порядок
+
+правила исполнения:
+- после каждого коммита полный gate; коммитишь сам при зелёном
+- останавливаешься и спрашиваешь только если: тест не зеленеет за две попытки, нужно отступить от PLAN.md, или под угрозой инвариант. вопросы по вкусу не задавай, решай по правилу «самое простое, что держит инварианты» и записывай решение в PLAN
+- каждый коммит дополняет AI_LOG.md (этот промпт — один раз, в коммите 2) и отмечает выполненные R в PLAN.md
+- в конце отчёт: таблица R → тест → коммит, список отложенного, фактическое время каждого коммита
+```
