@@ -1,0 +1,52 @@
+name: dropvault
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: dropvault
+      POSTGRES_PASSWORD: dropvault
+      POSTGRES_DB: dropvault
+    ports:
+      - '5432:5432'
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U dropvault -d dropvault']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      DATABASE_URL: postgresql://dropvault:dropvault@db:5432/dropvault
+      DB_POOL_MAX: '10'
+      # Demo-only secrets. Rotate before exposing the stack to anyone.
+      SESSION_SECRET: compose-demo-session-secret-0123456789abcdef
+      WEBHOOK_SECRET: compose-demo-webhook-secret-0123456789abcdef
+      RESERVATION_TTL_MINUTES: '5'
+      SWEEP_INTERVAL_SECONDS: '5'
+      LOG_LEVEL: info
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '3000:3000'
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      - api
+    ports:
+      - '8080:80'
+
+volumes:
+  dbdata: {}

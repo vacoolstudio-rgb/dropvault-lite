@@ -1,0 +1,166 @@
+# DropVault Lite — CLAUDE.md
+
+## 0. Sources of truth
+
+1. The candidate brief (AC10, Dec 3 2026). Nothing that is not in it gets built.
+2. `docs/PLAN.md` — the approved plan: requirements R1…R24, API, schema, decisions, commit order.
+3. This file — how the work is done.
+
+Rule for every decision: the simplest option that holds all six invariants below.
+
+## 1. Invariants (stop if a change breaks any of them)
+
+1. `stock_reserved >= 0` and `stock_sold >= 0`.
+2. `stock_reserved + stock_sold <= stock_total` — always, under any concurrency.
+3. A purchase is confirmed only by the provider webhook, never by a browser redirect or a client call.
+4. The same webhook delivered twice yields exactly one order.
+5. A reservation is never extended; when its window ends the units return to stock for everyone.
+6. A player reads only their own purchases; the owner is resolved on the server from the cookie, never from a request parameter.
+
+If a change does not hold all six: stop and say so. Do not work around it.
+
+## 2. Technical rules
+
+- **Time** only through the `Clock` port (`clock.now()`), passed into SQL as a parameter. No `now()`, `CURRENT_TIMESTAMP`, `Date.now()`, bare `new Date()` in domain, application or SQL (lint enforces this). Every transaction reads the clock once at its start and passes that value to all statements.
+- **Stock changes** only by a conditional `UPDATE` that re-checks the invariant in `WHERE` (`... AND stock_reserved + stock_sold + $qty <= stock_total`) and inspects the affected row count. No read-then-write of counters in code.
+- **Raw SQL** only as tagged templates (`$queryRaw\`…\``, `$executeRaw\`…\``). Never `$queryRawUnsafe`, never string concatenation.
+- **Money** in integer minor units (`price_minor`, `amount_minor`) plus an ISO-4217 currency code. No floats.
+- **Isolation**: `READ COMMITTED` is set explicitly on every transaction, never assumed.
+- **Lock order**: `payments → reservations → offer_inventory`. A transaction never touches these tables in another order.
+- **UnitOfWork** commits on `Ok` and rolls back on `Err`. Services return `Result<T, E>`; they do not throw. A throw is a bug and maps to 500.
+- **Pool settings** (`max`, `idleTimeoutMillis`) go to the pg adapter as options, never as `DATABASE_URL` query parameters.
+
+## 3. Structure
+
+Modular monolith, four modules, four layers each.
+
+```
+apps/api/src/
+  modules/<identity|catalog|inventory|checkout>/
+    domain/          *.entity.ts  *.vo.ts  *.errors.ts  *.interface.ts (ports)  *.policy.ts
+    application/     *.service.ts
+    infrastructure/  *.repository.ts  *.adapter.ts   (Prisma + tagged raw SQL, external calls)
+    presentation/    *.controller.ts  *.dto.ts  *.plugin.ts
+    <module>.module.ts                 (wiring; the only import surface for other modules)
+  shared/
+    core/            result.ts, clock.interface.ts   — the only shared code domain may import
+    clock/           system.clock.ts, fake.clock.ts
+    config/          env.schema.ts, config.service.ts
+    ...              unit-of-work, http errors, zod-dto
+  app.ts, main.ts    build Fastify, register modules, listen
+apps/web/src/        app/ (store, api, router, server-clock), pages/, components/, features/<module>/
+packages/contracts/  zod schemas, inferred types, error codes — used by api and web
+```
+
+- Nest-style naming, enforced by `scripts/check-file-suffixes.mjs` inside `apps/api/src/modules`: a suffix pins the layer (`entity|vo|errors|interface|policy` → domain, `service` → application, `repository|adapter` → infrastructure, `controller|dto|plugin` → presentation, `<module>.module.ts` at the module root) and a layer accepts only its own suffixes.
+- Controllers are classes with `register(app: FastifyInstance)`.
+- DTOs are classes over zod schemas from `packages/contracts`, created by the single utility `zodDto(schema)`. The SPA imports the same schemas for forms and RTK Query types.
+- Dependency rule (enforced by `eslint-plugin-boundaries`, proven by `npm run lint:probes`):
+  - `domain` → own `domain`, `shared/core` only.
+  - `application` → own `domain`, own `application`, `shared/*`.
+  - `infrastructure` → own `domain`, `application`, `infrastructure`, `shared/*`.
+  - `presentation` → own `domain`, `application`, `presentation`, `shared/*`, `contracts`.
+  - `<module>.module.ts` → anything in its own module, other modules' `*.module.ts`, `shared/*`.
+  - `app.ts`/`main.ts` → `*.module.ts`, `shared/*`.
+  - `shared/*` never imports a module. `shared/core` imports only `shared/core`.
+- Manual DI in `*.module.ts`, no container.
+
+## 4. Typing and lint
+
+**Typing, no exceptions.** `tsconfig.base.json` has `strict` plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitReturns`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noUnusedLocals`, `noUnusedParameters`, `noPropertyAccessFromIndexSignature`, `verbatimModuleSyntax`, `isolatedModules`, `allowUnreachableCode: false`, `allowUnusedLabels: false`. Forbidden: `any`, non-null assertions outside tests, `as` except `as const`, `@ts-ignore`; `@ts-expect-error` only with a reason. Compiler options are never weakened to make code compile — the code is fixed. Everything that comes from outside (body, query, params, env, the provider's response) is parsed by a zod schema from `packages/contracts`; API responses are serialized through the same schemas.
+
+**Lint, as strict as it gets, from the first commit.** `typescript-eslint` `strictTypeChecked` + `stylisticTypeChecked`, `unicorn` recommended, `sonarjs` recommended, `import-x` (`no-cycle`, `no-default-export` outside config files, import order), `promise`, `eslint-plugin-boundaries` with the typescript resolver and the probes in `npm run lint:probes`, and for the SPA `react` + `react-hooks` + `react-refresh` + `jsx-a11y`. Prettier runs separately via `prettier --check`. `eslint . --max-warnings 0`. Every `eslint-disable` carries a reason on the same line (`eslint-comments/require-description`). `npm run lint` also runs the file-suffix script. Lint and typing were installed in full in the first commit and are never weakened afterwards. Rules that are turned off or relaxed are listed below, with the reason; adding to this list later requires the user's approval.
+
+Rules turned off or relaxed (decided in commit 1):
+
+| Rule                                                            | Scope                                                                                | Reason                                                                                                                                     |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unicorn/prevent-abbreviations`, `unicorn/name-replacements`    | everywhere                                                                           | they ban `env`, `dto`, `req`/`res`, `props`, `err`, `Err`; those are the Fastify, React, nest and `Result` idioms this project is built on |
+| `unicorn/no-null`                                               | everywhere                                                                           | SQL, Prisma and pg return `null` for absent values; with `exactOptionalPropertyTypes` the `null`/`undefined` distinction is meaningful     |
+| `unicorn/filename-case`                                         | configured, not off                                                                  | kebab-case plus PascalCase (React components); nest suffixes (`*.entity.ts`, `fake.clock.ts`) are ignored by pattern                       |
+| `react/prop-types`                                              | `apps/web/src`                                                                       | TypeScript types the props                                                                                                                 |
+| `react` `settings.version`                                      | pinned to `19.3.1`                                                                   | `detect` calls `context.getFilename()`, removed in ESLint 10; bump the pin together with React                                             |
+| `@typescript-eslint/no-confusing-void-expression`               | `ignoreArrowShorthand: true`                                                         | `onClick={() => setX(1)}` is the React idiom                                                                                               |
+| `@typescript-eslint/restrict-template-expressions`              | `allowNumber: true`                                                                  | ids, ports and counts in log and error messages                                                                                            |
+| `import-x/no-default-export`                                    | off in `*.config.{js,mjs,ts}`, `vite.config.ts`                                      | ESLint, Vite, Vitest and commitlint require a default export                                                                               |
+| `no-console`, `unicorn/no-process-exit`                         | off in `scripts/**`, `.husky/**`                                                     | CLI scripts report to stdout and exit with a code                                                                                          |
+| `@typescript-eslint/no-non-null-assertion`                      | off in `*.spec.ts`, `*.spec.tsx`, `apps/api/test/**`                                 | the typing rule above allows `!` in tests                                                                                                  |
+| `no-restricted-syntax`, `no-restricted-properties` (time rules) | off in `shared/clock/system.clock.ts`, `web/app/server-clock.ts`, `eslint.config.js` | the two clock sources are the only wall-clock readers; the config file contains the selectors themselves                                   |
+| all type-aware rules                                            | off in `*.js`, `*.mjs`, `*.cjs` and `*.probe.ts`                                     | those files are in no tsconfig on purpose (tool scripts; probes must not compile into dist)                                                |
+
+Per-line disables present in commit 1, each with its reason in place: `unicorn/prefer-spread` in `web/app/store.ts` (RTK middleware tuple survives only `concat`), `@typescript-eslint/no-invalid-void-type` in `web/app/api.ts` (RTK Query's "no argument" contract is `void`), `import-x/default` in `eslint.config.js` (CJS plugin), `no-console` in `api/main.ts` (the logger is configured from the env that failed to parse).
+
+**Boundaries proof.** `*.probe.ts` files sit inside the layer folders and contain deliberately forbidden imports; `*.allowed.probe.ts` are their targets and positive controls. They are excluded from every tsconfig and from `npm run lint`. `npm run lint:probes` lints them with `eslint.probes.config.js` and passes only if every probe is rejected by `boundaries/dependencies` and nothing else, and every control is clean. If a probe passes, the rule is broken and the gate is red.
+
+## 5. Env
+
+- At most 12 variables. One zod schema in `apps/api/src/shared/config/env.schema.ts`. A typed `ConfigService` is the only reader of `process.env`.
+- Current set (9): `NODE_ENV`, `PORT`, `DATABASE_URL`, `DB_POOL_MAX`, `SESSION_SECRET`, `WEBHOOK_SECRET`, `RESERVATION_TTL_MINUTES` (default 5), `SWEEP_INTERVAL_SECONDS`, `LOG_LEVEL`.
+
+## 6. Tests
+
+- **Unit** (Vitest project `unit`): domain entities, value objects, policies, shared helpers. No DB, no Fastify.
+- **Integration** (Vitest project `integration`, `apps/api/test`): real Postgres (`dropvault_test`), requests through `app.inject`, `FakeClock` injected instead of `SystemClock`, the sweeper interval is not started. No `sleep`, no `retry`, no `setTimeout` waits. Tests create their own players and offers.
+- Mandatory by the brief, must stay green:
+  1. 200 parallel reservations from 200 distinct players on an offer with 20 units → exactly 20 succeed, `stock_reserved = 20`, the rest get 409 `SOLD_OUT`.
+  2. With `FakeClock`: a reservation expires and its units return; a webhook delivered twice gives exactly one order.
+
+## 7. Frontend
+
+- Server data only via RTK Query. Nothing server-derived in `localStorage`.
+- Every time-dependent value is computed from `serverTime` (the `X-Server-Time` response header captured in `baseQuery`) through one ticking source, `useServerNow()` in `app/server-clock.ts`. No component calls `Date.now()`.
+- A purchase is shown as confirmed only when `GET /api/payments/:id` returns `status: "succeeded"`. The pay-page result and the redirect mean nothing.
+- Filters and page live in URL search params.
+- Pages are smart (queries, routing, dispatch). Everything below a page is dumb: props only, wrapped in `React.memo`.
+- Routes are lazy (`React.lazy` + `Suspense`).
+
+## 8. Commits
+
+- Conventional Commits (`commitlint`, enforced by the `commit-msg` hook). `lint-staged` runs eslint and `prettier --check` on staged files in `pre-commit`.
+- `AI_LOG.md` is appended with the verbatim prompt (Russian original plus a one-line English gloss) in the same commit as the work that prompt produced.
+- History is never rewritten: no amend, no rebase, no squash.
+- Author comes from the global git configuration; never override it. No push: the user owns the remote.
+- Commit yourself when the gate is green and the work is inside the approved plan; otherwise stop and report. Cutting anything from the plan is announced before, not after.
+
+## 9. Gate
+
+```
+npm run gate   # = lint && lint:probes && format && typecheck && test
+```
+
+## 10. Out of scope (brief §7, verbatim)
+
+Numbered stock, gifting, full back office, design-system work, scale write-up, real payments, real email, cloud deployment, mobile, multi-language.
+Plus the "Not doing" list in `docs/PLAN.md`.
+
+## 11. Stack (pinned exactly; checked with `npm view` on 2026-12-07)
+
+| Package                                                      | Version                         | Note                                                                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| node / npm                                                   | 26.9.0 / 11.19.1                | `.nvmrc` = 26; image `node:26-alpine`                                                                                                                          |
+| typescript                                                   | 5.9.3                           | 7.0.2 is latest, but `typescript-eslint` 8.75 declares `typescript <6.1.0`                                                                                     |
+| fastify                                                      | 5.12.8                          |                                                                                                                                                                |
+| fastify-type-provider-zod                                    | 7.0.0                           | hard peer on `@fastify/swagger` — installed by npm, never registered                                                                                           |
+| @fastify/cookie                                              | 11.1.5                          | signed session cookie (commit 5)                                                                                                                               |
+| zod                                                          | 4.6.7                           |                                                                                                                                                                |
+| prisma / @prisma/client / @prisma/adapter-pg                 | 7.10.1                          | the `latest` tag of `prisma` is `8.0.0-rc.40`; pinned explicitly (commit 2)                                                                                    |
+| pg / @types/pg                                               | 8.23.1                          | (commit 2)                                                                                                                                                     |
+| vitest                                                       | 5.1.2                           | projects `unit` and `integration`                                                                                                                              |
+| vite / @vitejs/plugin-react                                  | 8.4.1 / 6.3.1                   |                                                                                                                                                                |
+| react / react-dom                                            | 19.3.1                          | @types/react 19.3.3, @types/react-dom 19.3.0                                                                                                                   |
+| @reduxjs/toolkit / react-redux                               | 2.16.0 / 9.3.1                  |                                                                                                                                                                |
+| react-router                                                 | 8.5.3                           |                                                                                                                                                                |
+| qrcode.react                                                 | 4.2.0                           | renders SVG locally                                                                                                                                            |
+| eslint / @eslint/js                                          | 10.16.0 / 10.0.1                | `overrides: { eslint: "$eslint" }` because `eslint-plugin-react` 7.37.5 and `jsx-a11y` 6.10.2 declare peer `^9`; both run on 10 (react version pinned, see §4) |
+| typescript-eslint                                            | 8.75.0                          |                                                                                                                                                                |
+| eslint-plugin-boundaries                                     | 7.4.5                           | v7 syntax: folder descriptors with `partialMatch: false`, `boundaries/dependencies` policies                                                                   |
+| eslint-plugin-import-x / eslint-import-resolver-typescript   | 4.19.0 / 4.4.6                  |                                                                                                                                                                |
+| eslint-plugin-unicorn                                        | 80.0.0                          |                                                                                                                                                                |
+| eslint-plugin-sonarjs                                        | 4.2.3                           |                                                                                                                                                                |
+| eslint-plugin-promise                                        | 7.3.0                           |                                                                                                                                                                |
+| eslint-plugin-react / react-hooks / react-refresh / jsx-a11y | 7.37.5 / 7.1.1 / 0.5.8 / 6.10.2 |                                                                                                                                                                |
+| @eslint-community/eslint-plugin-eslint-comments              | 4.8.1                           | `require-description`, `no-unlimited-disable`, `no-unused-disable`                                                                                             |
+| prettier / eslint-config-prettier                            | 3.10.2 / 10.1.9                 |                                                                                                                                                                |
+| husky / lint-staged / @commitlint/cli, config-conventional   | 9.1.7 / 17.7.0 / 21.3.0         |                                                                                                                                                                |
+| globals / @types/node / tsx                                  | 17.15.0 / 26.6.11 / 4.23.15     |                                                                                                                                                                |
+| postgres (docker)                                            | `postgres:17-alpine`            | second database `dropvault_test` created by `docker/postgres/01-test-database.sql`                                                                             |

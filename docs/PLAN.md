@@ -1,0 +1,162 @@
+# DropVault Lite — Plan
+
+Budget: 4 h for api, web, verification and documents. Rule: for every decision, the simplest option that
+holds the six invariants in CLAUDE.md. Optional items from brief §6: three planned (R21–R23), they go last in
+their slice and are cut first; the HMAC webhook signature is the fourth optional item and is kept as part of
+invariant 3 (without it the webhook can be forged from the browser). README lists all four as done.
+
+## 1. Requirements (Given / When / Then; ref = brief section)
+
+- **R1** (2.1) Given seeded offers / When `GET /api/offers?q=pack` / Then only offers whose name contains "pack" case-insensitively are returned.
+- **R2** (2.1) Given offers across 2 games / When filtering by `gameId`, `category`, `opensFrom`, `opensTo`, `live=true`, `page` / Then the list matches all filters; `live` = opened and `available > 0`; filters and page are in the URL.
+- **R3** (2.1) Given an offer with `opensAt` in the future / When the player views it / Then a countdown from serverTime is shown and `POST /api/reservations` returns 409 `OFFER_NOT_OPEN`.
+- **R4** (2.1) Given a fresh database / When the seed runs / Then ≈40 offers exist across 2 games and 3 categories, each with price, opensAt and stock; at least one opens 2 minutes after seed time.
+- **R5** (2.2) Given an open offer with available ≥ qty / When a logged-in player reserves qty ∈ [1,3] / Then one reservation is created for all qty units with `expiresAt = now + RESERVATION_TTL_MINUTES`.
+- **R6** (2.2, 3) Given an offer with N units / When any number of parallel reservation requests arrive / Then `stock_reserved + stock_sold <= stock_total` and no counter is negative, enforced by conditional UPDATE and CHECK.
+- **R7** (2.2) Given an active reservation / When serverTime passes `expiresAt` / Then its units return to stock for everyone (release before a retried reserve, or the sweeper) and the reservation cannot be renewed (no such endpoint).
+- **R8** (2.2, derived) Given a player with an active reservation on an offer / When the same player reserves the same offer again / Then 409 `ALREADY_RESERVED` (partial unique index); `GET /api/me/reservations` returns the player's active reservations so the SPA shows the live countdown instead of the form after a reload.
+- **R9** (2.3) Given an active, unexpired reservation owned by the caller / When `POST /api/payments` / Then one pending payment exists for it (repeat call returns the same payment) with `amountMinor = qty × priceMinor`.
+- **R10** (2.3) Given a pending payment / When the player picks succeed or fail on the SPA pay page / Then the mock provider does one HMAC-signed POST to `/api/webhooks/payment`.
+- **R11** (2.3) Given a succeeded webhook for a pending payment with an active reservation / When processed / Then one order is created, `stock_reserved -= qty`, `stock_sold += qty`, payment `succeeded`; the SPA shows "confirmed" only after `GET /api/payments/:id` says `succeeded`.
+- **R12** (2.3, 3) Given a webhook already processed / When the same `eventId` arrives again / Then 200 with `duplicate: true` and still exactly one order.
+- **R13** (4.3) Given a succeeded webhook for a reservation whose window ended / When processed / Then no order, payment → `refund_required` (nobody refunds anything in this mock; the status says so), units are (or already were) back in stock, provider gets 200.
+- **R14** (2.3) Given a failed webhook for a pending payment / When processed / Then payment `failed`, reservation `cancelled`, units return to stock immediately.
+- **R15** (2.4) Given 2 seeded players / When `POST /api/auth/login` with valid credentials / Then an httpOnly signed cookie is set; no registration endpoint exists.
+- **R16** (2.4) Given a logged-in player / When `GET /api/me/purchases` / Then their payments with offer name, qty, time, status and orderId (when succeeded), newest first.
+- **R17** (2.4) Given player A's reservation/payment/purchases / When player B requests them by id / Then 404; the owner comes from the session cookie only.
+- **R18** (3) Given an offer with 20 units and 200 players created by the test / When 200 reservations run in parallel / Then exactly 20 succeed and `stock_reserved = 20`.
+- **R19** (3) Given FakeClock / When a reservation is created, the clock passes expiry and release runs, then a new reservation is paid and its webhook is delivered twice / Then units returned after expiry and exactly one order exists; same result every run, no waiting.
+- **R20** (5) Given an empty machine with Docker / When `docker compose up --build` / Then db, api (migrate + seed + serve) and web are up; README lists test logins and what was cut.
+- **R21** (6, optional) Given an offer with `perPlayerLimit = L` / When a player's converted + active units plus qty would exceed L / Then 409 `PLAYER_LIMIT_EXCEEDED`, checked inside the reservation transaction; covered by an integration test.
+- **R22** (6, optional) Given a succeeded payment / When the receipt renders / Then a QR code encoding the order id is drawn locally (qrcode.react), no external service.
+- **R23** (6, optional) Given a seeded player with role `admin` / When they open `/admin` / Then they can create a drop (`POST /api/admin/offers`) and see all orders (`GET /api/admin/orders`); non-admins get 403, role comes from the session.
+- **R24** (3, derived) Given any response / When it is sent / Then it carries `X-Server-Time` from Clock; all countdowns and "open/closed" states in the SPA derive from it via one ticking source.
+
+## 2. API
+
+Error body everywhere: `{ "error": { "code": "SOLD_OUT", "message": "…", "details"?: unknown } }`. Validation → 400 `VALIDATION_ERROR` with zod issues in `details`. No session → 401 `UNAUTHORIZED`. All responses carry `X-Server-Time`.
+
+| Method | Path                      | Body / query                                                                    | Success                                              | Errors                                                                                                       |
+| ------ | ------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| GET    | /api/health               | —                                                                               | 200 `{ok:true}`                                      | —                                                                                                            |
+| POST   | /api/auth/login           | `{username,password}`                                                           | 200 `{player}` + Set-Cookie                          | 400, 401 `INVALID_CREDENTIALS`                                                                               |
+| POST   | /api/auth/logout          | —                                                                               | 204                                                  | —                                                                                                            |
+| GET    | /api/auth/me              | —                                                                               | 200 `{player:{id,username,role}}`                    | 401                                                                                                          |
+| GET    | /api/games                | —                                                                               | 200 `{items:[{id,name}]}`                            | —                                                                                                            |
+| GET    | /api/offers               | `q, gameId, category, opensFrom, opensTo, live, page, pageSize`                 | 200 `{items:[OfferView], page, pageSize, total}`     | 400                                                                                                          |
+| GET    | /api/offers/:id           | —                                                                               | 200 `OfferView`                                      | 404 `OFFER_NOT_FOUND`                                                                                        |
+| POST   | /api/reservations         | `{offerId, qty}`                                                                | 201 `ReservationView`                                | 401, 404 `OFFER_NOT_FOUND`, 409 `OFFER_NOT_OPEN` / `SOLD_OUT` / `ALREADY_RESERVED` / `PLAYER_LIMIT_EXCEEDED` |
+| GET    | /api/reservations/:id     | —                                                                               | 200 `ReservationView` (owner only)                   | 401, 404                                                                                                     |
+| GET    | /api/me/reservations      | —                                                                               | 200 `{items:[ReservationView]}` (active, owner only) | 401                                                                                                          |
+| POST   | /api/payments             | `{reservationId}`                                                               | 201 `PaymentView`                                    | 401, 404, 409 `RESERVATION_NOT_ACTIVE`                                                                       |
+| GET    | /api/payments/:id         | —                                                                               | 200 `PaymentView` (owner only)                       | 401, 404                                                                                                     |
+| POST   | /api/mock-provider/settle | `{paymentId, outcome:"succeeded"\|"failed"}`                                    | 200 `{delivered:true, webhook:{outcome,duplicate}}`  | 401, 404, 502 `PROVIDER_DELIVERY_FAILED`                                                                     |
+| POST   | /api/webhooks/payment     | `{eventId, paymentId, status}` + `X-Signature`                                  | 200 `{outcome, duplicate}`                           | 400, 401 `INVALID_SIGNATURE`, 404 `PAYMENT_NOT_FOUND`                                                        |
+| GET    | /api/me/purchases         | —                                                                               | 200 `{items:[PurchaseView]}`                         | 401                                                                                                          |
+| POST   | /api/admin/offers         | `{gameId,name,category,priceMinor,currency,opensAt,stockTotal,perPlayerLimit?}` | 201 `OfferView`                                      | 400, 401, 403 `FORBIDDEN`                                                                                    |
+| GET    | /api/admin/orders         | `page, pageSize`                                                                | 200 `{items:[AdminOrderView], total}`                | 401, 403                                                                                                     |
+
+Views: `OfferView {id, gameId, gameName, name, category, priceMinor, currency, opensAt, stockTotal, available, perPlayerLimit}` (available = total − reserved − sold);
+`ReservationView {id, offerId, qty, status, expiresAt, createdAt}`; `PaymentView {id, reservationId, offerId, qty, amountMinor, currency, status, orderId?, createdAt}`;
+`PurchaseView {paymentId, orderId?, offerName, qty, amountMinor, currency, status, createdAt}`; `AdminOrderView {id, playerUsername, offerName, qty, amountMinor, currency, createdAt}`.
+Pagination: `page` 1-based, `pageSize` default 20, max 50. All ids are UUID strings; timestamps ISO-8601 UTC. Payment status ∈ `pending | succeeded | failed | refund_required`.
+
+## 3. Database (Prisma schema + hand-written SQL in the same migration)
+
+```
+players          id uuid pk, username text unique, password_hash text, role text CHECK (role IN ('player','admin')), created_at timestamptz
+games            id uuid pk, name text unique
+offers           id uuid pk, game_id fk, name text, category text CHECK (IN ('currency_pack','skin','bundle')),
+                 price_minor int CHECK (>= 0), currency char(3), opens_at timestamptz, created_at timestamptz
+offer_inventory  offer_id pk fk, stock_total int, stock_reserved int default 0, stock_sold int default 0, per_player_limit int null
+reservations     id uuid pk, offer_id fk, player_id fk, qty int CHECK (BETWEEN 1 AND 3),
+                 status text CHECK (IN ('active','expired','converted','cancelled')), expires_at timestamptz, created_at timestamptz
+payments         id uuid pk, reservation_id fk unique, player_id fk, offer_id fk, qty int, amount_minor int, currency char(3),
+                 status text CHECK (IN ('pending','succeeded','failed','refund_required')), created_at, updated_at timestamptz
+orders           id uuid pk, payment_id fk unique, player_id fk, offer_id fk, qty int, amount_minor int, currency char(3), created_at timestamptz
+webhook_inbox    event_id text pk, payment_id fk, status text, outcome text, received_at timestamptz
+```
+
+```sql
+ALTER TABLE offer_inventory ADD CONSTRAINT inv_non_negative CHECK (stock_reserved >= 0 AND stock_sold >= 0);
+ALTER TABLE offer_inventory ADD CONSTRAINT inv_capacity     CHECK (stock_reserved + stock_sold <= stock_total);
+CREATE UNIQUE INDEX reservations_one_active_per_player_offer ON reservations (player_id, offer_id) WHERE status = 'active';
+CREATE INDEX reservations_active_expires_at ON reservations (expires_at) WHERE status = 'active';
+CREATE INDEX offers_opens_at ON offers (opens_at);
+```
+
+**Reserve transaction** (READ COMMITTED, `now` read once from Clock; statement order respects `reservations → offer_inventory`), no release of expired rows inside it:
+
+1. `INSERT reservations (status='active', expires_at = now + ttl)`; unique violation → Err `ALREADY_RESERVED`; FK violation on offer → Err `OFFER_NOT_FOUND`.
+2. if the offer has `per_player_limit`: `SELECT SUM(qty) WHERE player_id, offer_id AND (status='converted' OR (status='active' AND expires_at > now))`; `> limit` → Err `PLAYER_LIMIT_EXCEEDED`.
+3. `UPDATE offer_inventory i SET stock_reserved = i.stock_reserved + $qty FROM offers o WHERE o.id = i.offer_id AND i.offer_id = $o AND o.opens_at <= $now AND i.stock_reserved + i.stock_sold + $qty <= i.stock_total`; 0 rows → read offer + inventory once, only to name the cause: `opens_at > now` → Err `OFFER_NOT_OPEN`, else Err `SOLD_OUT`.
+
+**Retry flow** (application service, outside the transaction): if the result is `SOLD_OUT` or `ALREADY_RESERVED`, run `releaseExpired(now, offerId)` in its own short transaction; if it released anything, retry the reserve transaction once; return the second result, or the first one when nothing was released.
+
+**releaseExpired(now, offerId?)**, one statement, one transaction, `reservations → offer_inventory`:
+`WITH exp AS (UPDATE reservations SET status='expired' WHERE status='active' AND expires_at <= $now [AND offer_id=$o] RETURNING offer_id, qty), agg AS (SELECT offer_id, SUM(qty)::int AS q FROM exp GROUP BY offer_id) UPDATE offer_inventory i SET stock_reserved = i.stock_reserved - agg.q FROM agg WHERE i.offer_id = agg.offer_id RETURNING i.offer_id, agg.q`.
+The sweeper runs it without the offer filter every `SWEEP_INTERVAL_SECONDS`; tests call it directly.
+
+## 4. Decisions (brief §4)
+
+**D1 Inventory and concurrency.** Options: (a) atomic conditional UPDATE with the invariant in WHERE; (b) `SELECT … FOR UPDATE` then check in code; (c) optimistic version column with retry; (d) Redis Lua script.
+Choice: (a), with CHECK constraints as the last line of defence and the open-time check joined into the same WHERE. Under READ COMMITTED Postgres re-evaluates the WHERE on the newest row version after the lock wait, so 200 concurrent updates serialize on one row and exactly 20 pass; the rest roll back their own INSERT.
+Trade-off: one hot row per offer (fine, pooled stock per offer is the brief's model); losers do a wasted INSERT + rollback; no cross-offer atomicity, which nothing needs.
+
+**D2 Reservation expiry.** Options: (a) per-reservation timers or Redis TTL; (b) periodic sweeper; (c) release inside the reserve transaction; (d) sweeper + release on demand in a separate transaction.
+Choice: (d). State is `status` + `expires_at` on the row. `releaseExpired` is one SQL statement; a `setInterval` sweeper runs it for all offers so displayed availability stays fresh, and the reserve service runs it for one offer only after a `SOLD_OUT`/`ALREADY_RESERVED`, in its own short transaction, then retries once. It is deliberately not inside the reserve transaction: there a `SOLD_OUT` rollback would undo the release too, and every one of 200 losers would take the hot row twice. Time always comes from Clock, so tests advance a FakeClock and call the function; the interval is not started in tests.
+Trade-off: displayed availability may lag by up to one sweep interval; the loser path costs one extra short transaction.
+
+**D3 Webhooks.** Options for idempotency: (a) inbox table keyed by `eventId`; (b) payment status check only; (c) both in one transaction.
+Choice: (c), in this order: `SELECT … FROM payments WHERE id=$p FOR UPDATE` (unknown payment → 404 before any write, otherwise the inbox FK would fail first), then `INSERT webhook_inbox … ON CONFLICT DO NOTHING` (conflict → return the stored outcome with 200, `duplicate: true`), then effects, then store the outcome. Signature: HMAC-SHA256 over `eventId.paymentId.status` with `WEBHOOK_SECRET`, checked before the transaction.
+Late `succeeded` after expiry: the conditional `UPDATE reservations SET status='converted' WHERE id=$r AND status='active' AND expires_at > $now` affects 0 rows → no order, payment → `refund_required`, units released now if the sweeper had not done it yet, 200 to the provider.
+Trade-off: a player who paid late sees "refund required" instead of goods. Re-reserving on a late webhook would need a second reservation path and could break invariant 2 under contention; "first to pay inside the window wins" is the drop's contract.
+
+## 5. Mock provider
+
+- The pay page is an SPA route `/pay/:paymentId` reading `GET /api/payments/:id`. Buttons: "Pay (succeed)", "Fail". Each calls `POST /api/mock-provider/settle`.
+- `settle` (checkout module, infrastructure adapter) builds `{eventId: "evt_<paymentId>_<outcome>", paymentId, status}`, signs it, does one `fetch` POST to `http://127.0.0.1:${PORT}/api/webhooks/payment`, and returns the webhook's response. Then the SPA navigates to `/payments/:id` and polls it every 1 s until the status is terminal.
+- "Deliver again" button on the pay page and on the receipt re-sends the same settle → same `eventId` → webhook answers `duplicate: true`; the order count stays 1. This is the live demo of R12.
+- No queues, no timeouts, no retries. If the self-POST fails, `settle` answers 502 and the user may press again.
+- Tests do not go through `settle` (no listening port under `app.inject`); they post to the webhook directly with a valid signature.
+
+## 6. Not doing (one-line reason each)
+
+- Live stock push via polling/SSE/WS — optional §6 outside the chosen items; offer page refetches on navigation and focus.
+- Cache write-up — optional §6 outside the chosen items.
+- Money or stock ledger — counters + CHECK + inbox already hold the invariants; a ledger is a second source of truth to keep in sync.
+- Metrics, tracing — not in the brief; pino request logs with a request id are enough to debug a demo.
+- Rate limiters — none at all: not in the brief, and a per-IP limiter collides with the 200-parallel test from one inject IP.
+- helmet, swagger — not in the brief; SPA is served same-origin behind a proxy, contracts live in zod.
+- Saga, outbox, circuit breaker, partitioning — one database, one transaction per use case; scale is out of scope (§7).
+- CORS — Vite dev proxy and nginx in compose make the SPA same-origin.
+- Registration, password reset, sessions table, refresh tokens — 2 seeded players and a signed cookie cover §2.4.
+- Browser/e2e UI tests — budget; the two required tests are API-level.
+- Everything in brief §7.
+
+## 7. Commit order and time
+
+| #     | Commit                                                                                                                   | Min     |
+| ----- | ------------------------------------------------------------------------------------------------------------------------ | ------- |
+| 1     | chore: npm workspaces, tsconfig, eslint + boundaries + probes, husky/commitlint, docker compose, CLAUDE.md, PLAN, AI_LOG | 30      |
+| 2     | feat(db): prisma schema, hand-written SQL, seed (2 players, 2 games, ≈40 offers)                                         | 20      |
+| 3     | feat(inventory): reserve + releaseExpired + retry, per-player limit, sweeper, test R18 (+ R21 test)                      | 35      |
+| 4     | feat(checkout): payments, webhook with inbox + HMAC, mock provider settle, test R19                                      | 35      |
+| 5     | feat(api): catalog list + filters, auth, my reservations, my purchases, admin endpoints                                  | 25      |
+| 6     | review: `verification` skill report, no commit                                                                           | 10      |
+| 7     | feat(web): scaffold, store, server clock, login, offers list with URL filters, offer page, reservation countdown         | 25      |
+| 8     | feat(web): pay page, payment status polling, receipt with QR, my purchases                                               | 20      |
+| 9     | feat(web): admin page (box: 15 min, cut if over)                                                                         | 15      |
+| 10–11 | fix: after manual run and review                                                                                         | 15      |
+| 12    | docs: README, DECISIONS.md, final AI_LOG.md                                                                              | 10      |
+|       | **Total**                                                                                                                | **240** |
+
+Cut order if late: 9 → R22 QR → R21 limit. Any cut is announced to the user before it happens, never after.
+
+## 8. Assumptions
+
+- Logins: `alice / dropvault` (role admin, also a player), `bob / dropvault`. Passwords hashed with `node:crypto` scrypt.
+- Session: signed httpOnly cookie `sid` holding the player id (`@fastify/cookie`, `SESSION_SECRET`), SameSite=Lax.
+- Docker images: `postgres:17-alpine`, `node:26-alpine` (matches local 26.9.0), `nginx:alpine` serving `apps/web/dist` with `try_files $uri /index.html` for SPA routes and `proxy_pass` of `/api/` to the api container.
+- Seed `opensAt` values are relative to seed time (Clock), so one drop opens 2 minutes after `docker compose up`.
+- SPA routes: `/login`, `/offers`, `/offers/:id`, `/reservations/:id`, `/pay/:paymentId`, `/payments/:id`, `/me/purchases`, `/admin`.

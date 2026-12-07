@@ -1,0 +1,58 @@
+{
+  "name": "dropvault-lite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "prepare": "node .husky/install.mjs",
+    "build:contracts": "tsc -b packages/contracts",
+    "build": "tsc -b apps/api/tsconfig.build.json && npm run build --workspace apps/web",
+    "dev:api": "npm run dev --workspace apps/api",
+    "dev:web": "npm run dev --workspace apps/web",
+    "typecheck": "npm run build:contracts && tsc -p apps/api/tsconfig.json && tsc -p apps/web/tsconfig.json && tsc -p tsconfig.tools.json",
+    "lint": "npm run build:contracts && node scripts/check-file-suffixes.mjs && eslint . --max-warnings 0",
+    "lint:probes": "node scripts/lint-probes.mjs",
+    "format": "prettier --check .",
+    "format:write": "prettier --write .",
+    "test": "npm run build:contracts && vitest run",
+    "test:unit": "npm run build:contracts && vitest run --project unit",
+    "test:integration": "npm run build:contracts && vitest run --project integration",
+    "gate": "npm run lint && npm run lint:probes && npm run format && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-import-resolver-typescript": "4.4.6",
+    "eslint-plugin-boundaries": "7.4.5",
+    "eslint-plugin-import-x": "4.19.0",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-promise": "7.3.0",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "eslint-plugin-sonarjs": "4.2.3",
+    "eslint-plugin-unicorn": "80.0.0",
+    "globals": "17.15.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "eslint": "$eslint"
+  }
+}
