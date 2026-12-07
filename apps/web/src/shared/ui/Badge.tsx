@@ -7,6 +7,8 @@ interface BadgeProps {
   readonly tone?: BadgeTone;
 }
 
-export const Badge = memo(function Badge({ children, tone = 'neutral' }: BadgeProps) {
+function BadgeView({ children, tone = 'neutral' }: BadgeProps) {
   return <span className={tone === 'neutral' ? 'badge' : `badge ${tone}`}>{children}</span>;
-});
+}
+
+export const Badge = memo(BadgeView);

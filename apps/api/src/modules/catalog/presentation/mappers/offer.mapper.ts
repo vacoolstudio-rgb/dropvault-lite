@@ -18,6 +18,7 @@ export const toOfferView = (offer: Offer): OfferView => ({
   currency: offer.currency,
   opensAt: offer.opensAt.toISOString(),
   stockTotal: offer.stockTotal,
+  stockReserved: offer.stockReserved,
   available: availableUnits(offer),
   perPlayerLimit: offer.perPlayerLimit,
 });

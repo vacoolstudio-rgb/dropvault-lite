@@ -189,3 +189,49 @@ gate зелёный, 46 тестов остаются зелёными плюс 
 
 тесты SPA: vitest без jsdom на чистую логику — серверные часы, правила статуса, кодек фильтров в URL, формат денег; компонентные не нужны. gate после каждого коммита: typecheck, lint с react-правилами, prettier, тесты; автокоммит при зелёном. AI_LOG дополнить этим промптом в коммите 6. в конце — что вошло в каждый коммит и фактическое время
 ```
+
+## 6 — SPA working agreement (2026-12-07, sent during commit 8; applied in commit 8, written into CLAUDE.md §7)
+
+_Gloss: binding front-end rules — one schema-validating base query with bounded retries and
+`RequestFailure`, 401 middleware, the exact tag list and invalidation map, nothing server-side in
+component state, `stockReserved` added to OfferView; one server clock module with boundary
+subscriptions and a `status.ts`, polling intervals derived from cached status, Intl formatting;
+pages own hooks and render memo components with flat props, URL filters with replace/push and a
+debounced search, lazy routes with Suspense, RequireAuth on everything but /login, function
+declarations, the web lint set; the player flow for reserve, pay, payment status, purchases and admin;
+the five pure-logic test areas. Commit 7 was already in history, so the rules were applied in commit 8
+with a retrofit of the commit-7 files._
+
+```text
+дополнение к правилам SPA, применить с коммита 7, до первого файла в apps/web/src/features. коммит 6 не трогает. всё это также записать в CLAUDE.md §7 целиком, это рабочее соглашение по фронту, а не пожелание
+
+данные
+- один base-query: отправляет куки; каждый успешный ответ валидируется zod-схемой эндпоинта из contracts (schema в extraOptions), расхождение → ошибка CONTRACT_MISMATCH и баннер на странице, а не пустой экран; канонический error body парсится в RequestFailure { status, code, message }; ретрай не больше двух раз и только на network/502/503/504, 4xx никогда; X-Server-Time каждого ответа синхронизирует общие часы
+- middleware на 401: сбрасывает сессию и приватные кэши (Reservation, Payment, Purchases, Session); то же при логине и логауте. ветвление по ошибке только по code, никогда по message
+- теги: Session, Games, Offers, Offer, Reservation, Payment, Purchases, AdminOrders; мутация инвалидирует ровно то, что изменила: бронь → Offer и Reservation, settle → Payment, Purchases, Offer, AdminOrders, создание дропа → Offers
+- ничего серверного в useState и localStorage, никаких useEffect + fetch, никаких ручных refetch
+- в OfferView добавить stockReserved (аддитивно: contracts, маппер, тест) — чтобы показывать «распродано, N юнитов удерживаются и могут вернуться», когда available 0 и reserved > 0
+
+время и статусы
+- shared/time/server-clock.ts: один модуль с serverOffset и одним setInterval, подписка через useSyncExternalStore; useServerNow() и useHasPassed(at) — пограничная подписка, которая перерисовывает компонент один раз, когда ответ меняется. никаких интервалов внутри компонентов, никакого clock-слайса в redux
+- shared/time/status.ts: upcoming | live | sold_out для оффера и active | expired для брони вычисляются на клиенте из opensAt/expiresAt и серверных часов так же, как сервер; кнопка Reserve оживает в секунду открытия, бронь показывает expired в секунду окончания, затем кэш брони перечитывается. сервер остаётся судьёй на каждой записи
+- Countdown подписан на часы сам; никто не передаёт now пропсом, карточка каталога не перерисовывается от тиков соседей
+- опросы: список 5 с, оффер 2 с, pending-платёж 1 с и ноль после терминального статуса — интервал выводится из закэшированного статуса функцией pollingInterval, не переключается в эффекте; в скрытой вкладке ничего не опрашивается (skipPollingIfUnfocused + visibilitychange)
+- формат: Intl en-US, пояс устройства; минорные единицы по валюте из Intl (USD 2, JPY 0), никакого /100
+
+рендер и структура
+- страница владеет хуками, всё, что она рендерит, — memo с плоскими пропсами; хендлеры useCallback; селекторы и selectFromResult возвращают примитивы; списки по id; инлайн-объекты и массивы в пропсах запрещены; ввод в фильтры через useDeferredValue
+- фильтры и страница — URL: /offers?q&gameId&category&opensFrom&opensTo&live&page; ввод заменяет запись истории, остальные изменения пушат; поиск debounce 300 мс внутри компонента фильтров; кодек URL ↔ фильтры в offers-filter.ts с unit-тестом
+- каждый роут lazy с Suspense-фолбэком и errorElement (RouteError), NotFound на неизвестный путь; RequireAuth на всём, кроме /login; сессия резолвится в Layout, чтобы шапка на каталоге показывала Sign in / Sign out верно; компоненты — function declarations, именованные экспорты, lazy через import().then(m => ({ default: m.Page }))
+- lint для web: react-hooks/exhaustive-deps error, react/jsx-no-leaked-render, react/function-component-definition, react-refresh/only-export-components, jsx-a11y recommended; все кнопки — button, у полей label
+- стили: один styles.css, без UI-библиотек, читаемая плоская вёрстка
+
+сценарий игрока
+- Reserve disabled при sold_out и до открытия; при живой брони из GET /api/me/reservations форма скрыта, показана карточка брони с отсчётом и Pay
+- Pay сначала создаёт платёж (POST /api/payments, идемпотентно), затем ведёт на /pay/:paymentId; pay-страница показывает сумму, кнопки succeed / fail / «доставить ещё раз» и список сделанных доставок с ответом вебхука (duplicate видно глазами); после доставки — на /payments/:id
+- /payments/:id верит только API: pending → опрос, succeeded → подтверждено с orderId и QR, failed → ссылка на оффер, refund_required — честный текст; тупиков нет: из любого состояния есть ссылка на оффер или покупки
+- мои покупки: каждая попытка со статусом, QR на оплаченных (qrcode.react, orderId), сортировка новые сверху
+- /admin: форма создать дроп (валидация той же zod-схемой offerDraftSchema) и таблица заказов с пагинацией; ссылка в шапке только роли admin
+
+тесты SPA (vitest, без jsdom): server-clock, status, offers-filter кодек, format, unauthorized middleware. gate как раньше. в отчёте по коммитам 7–9: какие правила из этого списка выполнены где, и что из них не удалось
+```

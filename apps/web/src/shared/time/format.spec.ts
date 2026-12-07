@@ -17,7 +17,9 @@ describe('format', () => {
     expect(formatDuration(90_061_000)).toBe('1d 01:01:01');
   });
 
-  it('formats date-times in UTC', () => {
-    expect(formatDateTime('2026-12-07T21:05:00.000Z')).toBe('Dec 7, 2026, 9:05 PM UTC');
+  it('formats date-times in the device zone with en-US style', () => {
+    expect(formatDateTime('2026-12-07T21:05:00.000Z')).toMatch(
+      /^[A-Z][a-z]{2} \d{1,2}, 2026, \d{1,2}:\d{2} [AP]M$/,
+    );
   });
 });

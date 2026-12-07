@@ -1,47 +1,54 @@
-import type { OfferView } from '@dropvault/contracts';
+import type { OfferCategory } from '@dropvault/contracts';
 import { memo } from 'react';
 import { Link } from 'react-router';
 
 import { formatDateTime, formatMoney } from '../../shared/time/format.js';
 import { Badge } from '../../shared/ui/Badge.js';
-import { Countdown } from '../../shared/ui/Countdown.js';
+
+import { Availability } from './Availability.js';
+import { CATEGORY_LABEL } from './category-label.js';
 
 interface OfferCardProps {
-  readonly offer: OfferView;
+  readonly id: string;
+  readonly name: string;
+  readonly gameName: string;
+  readonly category: OfferCategory;
+  readonly priceMinor: number;
+  readonly currency: string;
+  readonly opensAt: string;
+  readonly stockTotal: number;
+  readonly stockReserved: number;
+  readonly available: number;
+  readonly perPlayerLimit: number | null;
 }
 
-const CATEGORY_LABEL = { currency_pack: 'Currency pack', skin: 'Skin', bundle: 'Bundle' } as const;
-
-export const OfferCard = memo(function OfferCard({ offer }: OfferCardProps) {
-  const isSoldOut = offer.available <= 0;
+function OfferCardView(props: OfferCardProps) {
   return (
     <article className="card">
       <div className="row">
-        <Badge>{CATEGORY_LABEL[offer.category]}</Badge>
-        <span className="muted">{offer.gameName}</span>
+        <Badge>{CATEGORY_LABEL[props.category]}</Badge>
+        <span className="muted">{props.gameName}</span>
       </div>
       <h3>
-        <Link to={`/offers/${offer.id}`}>{offer.name}</Link>
+        <Link to={`/offers/${props.id}`}>{props.name}</Link>
       </h3>
       <div className="row">
-        <strong>{formatMoney(offer.priceMinor, offer.currency)}</strong>
+        <strong>{formatMoney(props.priceMinor, props.currency)}</strong>
         <span className="muted">
-          {offer.available} of {offer.stockTotal} left
+          {props.available} of {props.stockTotal} left
         </span>
-        {offer.perPlayerLimit !== null && (
-          <span className="muted">max {offer.perPlayerLimit} per player</span>
+        {props.perPlayerLimit !== null && (
+          <span className="muted">max {props.perPlayerLimit} per player</span>
         )}
       </div>
-      <div>
-        <Countdown
-          until={offer.opensAt}
-          prefix="Opens in "
-          whenPassed={
-            isSoldOut ? <Badge tone="bad">Sold out</Badge> : <Badge tone="ok">Live now</Badge>
-          }
-        />
-      </div>
-      <span className="muted">Opens {formatDateTime(offer.opensAt)}</span>
+      <Availability
+        opensAt={props.opensAt}
+        available={props.available}
+        stockReserved={props.stockReserved}
+      />
+      <span className="muted">Opens {formatDateTime(props.opensAt)}</span>
     </article>
   );
-});
+}
+
+export const OfferCard = memo(OfferCardView);

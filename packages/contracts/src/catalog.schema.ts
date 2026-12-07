@@ -30,6 +30,7 @@ export const offerViewSchema = z.object({
   currency: z.string().length(3),
   opensAt: isoDateTimeSchema,
   stockTotal: z.number().int(),
+  stockReserved: z.number().int(),
   available: z.number().int(),
   perPlayerLimit: z.number().int().nullable(),
 });

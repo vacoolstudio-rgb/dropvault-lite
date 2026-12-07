@@ -2,7 +2,7 @@ import { type JSX, useCallback, useMemo } from 'react';
 import { Navigate, useLocation } from 'react-router';
 
 import { useAppSelector } from '../../app/hooks.js';
-import { toApiError } from '../../shared/api/api-error.js';
+import { toRequestFailure } from '../../shared/api/api-error.js';
 
 import { useLoginMutation } from './auth.api.js';
 import { LoginForm } from './LoginForm.js';
@@ -14,18 +14,18 @@ const fromPath = (state: unknown): string =>
 
 export function LoginPage(): JSX.Element {
   const location = useLocation();
-  const player = useAppSelector((state) => state.session.player);
+  const isSignedIn = useAppSelector((state) => state.session.player !== null);
   const [login, { isLoading, error }] = useLoginMutation();
-  const apiError = useMemo(() => (error === undefined ? null : toApiError(error)), [error]);
+  const failure = useMemo(() => (error === undefined ? null : toRequestFailure(error)), [error]);
   const onSubmit = useCallback(
     (username: string, password: string) => {
       void login({ username, password });
     },
     [login],
   );
-  return player === null ? (
-    <LoginForm busy={isLoading} error={apiError} onSubmit={onSubmit} />
-  ) : (
+  return isSignedIn ? (
     <Navigate to={fromPath(location.state)} replace />
+  ) : (
+    <LoginForm isBusy={isLoading} error={failure} onSubmit={onSubmit} />
   );
 }

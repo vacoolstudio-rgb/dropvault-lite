@@ -5,7 +5,7 @@ import {
   parseOfferFilters,
   serializeOfferFilters,
   toOfferQueryArgs,
-} from './filters-codec.js';
+} from './offers-filter.js';
 
 describe('offer filters codec', () => {
   it('round-trips through the URL and drops defaults', () => {

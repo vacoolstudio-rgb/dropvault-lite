@@ -1,39 +1,66 @@
 import { type GameView, offerCategorySchema } from '@dropvault/contracts';
-import { memo } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
-import type { OfferFilters as Filters } from './filters-codec.js';
+import type { OfferFilters as Filters } from './offers-filter.js';
 
 interface OfferFiltersProps {
-  readonly filters: Filters;
+  readonly q: string;
+  readonly gameId: string;
+  readonly category: Filters['category'];
+  readonly opensFrom: string;
+  readonly opensTo: string;
+  readonly live: boolean;
   readonly games: readonly GameView[];
+  // typing: replaces the history entry; other changes push one
+  readonly onSearch: (q: string) => void;
   readonly onChange: (patch: Partial<Filters>) => void;
 }
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 const parseCategory = (value: string): Filters['category'] => {
   const parsed = offerCategorySchema.safeParse(value);
   return parsed.success ? parsed.data : '';
 };
 
-export const OfferFilters = memo(function OfferFilters({
-  filters,
+function OfferFiltersView({
+  q,
+  gameId,
+  category,
+  opensFrom,
+  opensTo,
+  live,
   games,
+  onSearch,
   onChange,
 }: OfferFiltersProps) {
+  // Local draft of the search box only; the URL (and the query) follow 300 ms after the last keystroke.
+  const [draft, setDraft] = useState(q);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onDraft = useCallback(
+    (value: string) => {
+      setDraft(value);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => onSearch(value), SEARCH_DEBOUNCE_MS);
+    },
+    [onSearch],
+  );
   return (
     <section className="filters" aria-label="Filters">
       <label>
         Search
         <input
           type="search"
-          value={filters.q}
+          value={draft}
           placeholder="Offer name"
-          onChange={(event) => onChange({ q: event.target.value, page: 1 })}
+          onChange={(event) => onDraft(event.target.value)}
         />
       </label>
       <label>
         Game
         <select
-          value={filters.gameId}
+          value={gameId}
           onChange={(event) => onChange({ gameId: event.target.value, page: 1 })}
         >
           <option value="">All games</option>
@@ -47,7 +74,7 @@ export const OfferFilters = memo(function OfferFilters({
       <label>
         Category
         <select
-          value={filters.category}
+          value={category}
           onChange={(event) => onChange({ category: parseCategory(event.target.value), page: 1 })}
         >
           <option value="">All categories</option>
@@ -60,7 +87,7 @@ export const OfferFilters = memo(function OfferFilters({
         Opens from
         <input
           type="date"
-          value={filters.opensFrom}
+          value={opensFrom}
           onChange={(event) => onChange({ opensFrom: event.target.value, page: 1 })}
         />
       </label>
@@ -68,7 +95,7 @@ export const OfferFilters = memo(function OfferFilters({
         Opens to
         <input
           type="date"
-          value={filters.opensTo}
+          value={opensTo}
           onChange={(event) => onChange({ opensTo: event.target.value, page: 1 })}
         />
       </label>
@@ -76,10 +103,12 @@ export const OfferFilters = memo(function OfferFilters({
         Live only
         <input
           type="checkbox"
-          checked={filters.live}
+          checked={live}
           onChange={(event) => onChange({ live: event.target.checked, page: 1 })}
         />
       </label>
     </section>
   );
-});
+}
+
+export const OfferFilters = memo(OfferFiltersView);

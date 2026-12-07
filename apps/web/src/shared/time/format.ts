@@ -11,13 +11,10 @@ export function formatMoney(amountMinor: number, currency: string): string {
   return formatter.format(amountMinor / 10 ** digits);
 }
 
-const dateTime = new Intl.DateTimeFormat('en-US', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'UTC',
-});
+// Device time zone on purpose: a drop "opens at 9:05 PM" in the player's own clock.
+const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
-export const formatDateTime = (iso: string): string => `${dateTime.format(new Date(iso))} UTC`;
+export const formatDateTime = (iso: string): string => dateTime.format(new Date(iso));
 
 const two = (value: number): string => String(value).padStart(2, '0');
 

@@ -8,7 +8,7 @@ interface ButtonProps {
   readonly disabled?: boolean;
 }
 
-export const Button = memo(function Button({
+function ButtonView({
   children,
   onClick,
   type = 'button',
@@ -25,4 +25,6 @@ export const Button = memo(function Button({
       {children}
     </button>
   );
-});
+}
+
+export const Button = memo(ButtonView);

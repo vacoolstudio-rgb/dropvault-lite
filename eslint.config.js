@@ -316,10 +316,19 @@ export const configs = [
   {
     files: webFiles,
     languageOptions: { globals: globals.browser },
+    plugins: { 'react-refresh': reactRefresh.plugin },
     // Pinned on purpose: `version: 'detect'` calls context.getFilename(), removed in ESLint 10.
     settings: { react: { version: '19.3.1' } },
     rules: {
       'react/prop-types': 'off',
+      // CLAUDE.md §7 working agreement
+      'react-hooks/exhaustive-deps': 'error',
+      'react/jsx-no-leaked-render': 'error',
+      'react/function-component-definition': [
+        'error',
+        { namedComponents: 'function-declaration', unnamedComponents: 'arrow-function' },
+      ],
+      'react-refresh/only-export-components': ['error', { allowConstantExport: true }],
     },
   },
 

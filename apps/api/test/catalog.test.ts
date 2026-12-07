@@ -104,6 +104,7 @@ describe('catalog (R1, R2)', () => {
     expect(skin.json<OfferView>()).toMatchObject({
       name: 'Beta Skin',
       stockTotal: 1,
+      stockReserved: 1,
       available: 0,
       perPlayerLimit: null,
       gameId,

@@ -1,18 +1,27 @@
-import type { GameList, OfferList, OfferView } from '@dropvault/contracts';
+import {
+  type GameList,
+  gameListSchema,
+  type OfferList,
+  offerListSchema,
+  type OfferView,
+  offerViewSchema,
+} from '@dropvault/contracts';
 
 import { api } from '../../shared/api/api.js';
 
-import type { OfferQueryArgs } from './filters-codec.js';
+import type { OfferQueryArgs } from './offers-filter.js';
 
 export const catalogApi = api.injectEndpoints({
   endpoints: (build) => ({
     // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- RTK Query's contract for "no argument" is void
     games: build.query<GameList, void>({
       query: () => 'games',
+      extraOptions: { schema: gameListSchema },
       providesTags: ['Games'],
     }),
     offers: build.query<OfferList, OfferQueryArgs>({
       query: (params) => ({ url: 'offers', params }),
+      extraOptions: { schema: offerListSchema },
       providesTags: (result) => [
         'Offers',
         ...(result?.items.map((offer) => ({ type: 'Offer' as const, id: offer.id })) ?? []),
@@ -20,6 +29,7 @@ export const catalogApi = api.injectEndpoints({
     }),
     offer: build.query<OfferView, string>({
       query: (id) => `offers/${id}`,
+      extraOptions: { schema: offerViewSchema },
       providesTags: (_result, _error, id) => [{ type: 'Offer', id }],
     }),
   }),

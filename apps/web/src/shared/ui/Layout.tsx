@@ -1,16 +1,16 @@
-import type { PlayerView } from '@dropvault/contracts';
 import { memo, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 
 import { Button } from './Button.js';
 
 interface LayoutProps {
-  readonly player: PlayerView | null;
+  readonly username: string | null;
+  readonly isAdmin: boolean;
   readonly onLogout: () => void;
   readonly children: ReactNode;
 }
 
-export const Layout = memo(function Layout({ player, onLogout, children }: LayoutProps) {
+function LayoutView({ username, isAdmin, onLogout, children }: LayoutProps) {
   return (
     <div className="shell">
       <header className="topbar">
@@ -19,16 +19,16 @@ export const Layout = memo(function Layout({ player, onLogout, children }: Layou
         </Link>
         <nav aria-label="Main">
           <NavLink to="/offers">Drops</NavLink>
-          {player !== null && <NavLink to="/me/purchases">My purchases</NavLink>}
-          {player?.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
+          {username !== null && <NavLink to="/me/purchases">My purchases</NavLink>}
+          {isAdmin ? <NavLink to="/admin">Admin</NavLink> : null}
         </nav>
-        {player === null ? (
-          <Link to="/login">Log in</Link>
+        {username === null ? (
+          <Link to="/login">Sign in</Link>
         ) : (
           <span className="row">
-            <span className="who">{player.username}</span>
+            <span className="who">{username}</span>
             <Button variant="secondary" onClick={onLogout}>
-              Log out
+              Sign out
             </Button>
           </span>
         )}
@@ -36,4 +36,6 @@ export const Layout = memo(function Layout({ player, onLogout, children }: Layou
       <main>{children}</main>
     </div>
   );
-});
+}
+
+export const Layout = memo(LayoutView);

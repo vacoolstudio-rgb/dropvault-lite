@@ -1,23 +1,59 @@
-import { type ApiError, apiErrorSchema, type ErrorCode } from '@dropvault/contracts';
+import { apiErrorSchema, type ErrorCode, errorCodes } from '@dropvault/contracts';
 import type { SerializedError } from '@reduxjs/toolkit';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 
-export interface ApiErrorView {
-  readonly code: ErrorCode;
+export type FailureCode = ErrorCode | 'CONTRACT_MISMATCH' | 'NETWORK';
+
+// Every failure the UI sees: the canonical error body parsed, or a client-side code.
+export interface RequestFailure {
+  readonly status: number;
+  readonly code: FailureCode;
   readonly message: string;
 }
 
-// Every error the UI sees becomes { code, message }; components branch on the code only.
-export function toApiError(error: FetchBaseQueryError | SerializedError | undefined): ApiErrorView {
-  if (error === undefined) return { code: 'INTERNAL', message: 'Unknown error' };
+const KNOWN_CODES: ReadonlySet<string> = new Set([...errorCodes, 'CONTRACT_MISMATCH', 'NETWORK']);
+const isFailureCode = (value: string): value is FailureCode => KNOWN_CODES.has(value);
+
+export const requestFailure = (
+  status: number,
+  code: FailureCode,
+  message: string,
+): RequestFailure => ({
+  status,
+  code,
+  message,
+});
+
+export function toRequestFailure(
+  error: FetchBaseQueryError | SerializedError | undefined,
+): RequestFailure {
+  if (error === undefined) return requestFailure(0, 'INTERNAL', 'Unknown error');
   if ('status' in error) {
+    if (error.status === 'CUSTOM_ERROR') {
+      const parsed = requestFailureSchemaGuard(error.data);
+      if (parsed !== undefined) return parsed;
+    }
     const parsed = apiErrorSchema.safeParse(error.data);
-    if (parsed.success) return parsed.data.error;
-    if (error.status === 'FETCH_ERROR') return { code: 'INTERNAL', message: 'Network error' };
-    return { code: 'INTERNAL', message: `Request failed (${String(error.status)})` };
+    const status = typeof error.status === 'number' ? error.status : 0;
+    if (parsed.success)
+      return requestFailure(status, parsed.data.error.code, parsed.data.error.message);
+    if (error.status === 'FETCH_ERROR' || error.status === 'TIMEOUT_ERROR') {
+      return requestFailure(0, 'NETWORK', 'Network error');
+    }
+    return requestFailure(status, 'INTERNAL', `Request failed (${String(error.status)})`);
   }
-  return { code: 'INTERNAL', message: error.message ?? 'Unknown error' };
+  return requestFailure(0, 'INTERNAL', error.message ?? 'Unknown error');
 }
 
-export const isApiErrorBody = (value: unknown): value is ApiError =>
-  apiErrorSchema.safeParse(value).success;
+const requestFailureSchemaGuard = (value: unknown): RequestFailure | undefined =>
+  typeof value === 'object' &&
+  value !== null &&
+  'status' in value &&
+  'code' in value &&
+  'message' in value &&
+  typeof value.status === 'number' &&
+  typeof value.code === 'string' &&
+  isFailureCode(value.code) &&
+  typeof value.message === 'string'
+    ? requestFailure(value.status, value.code, value.message)
+    : undefined;

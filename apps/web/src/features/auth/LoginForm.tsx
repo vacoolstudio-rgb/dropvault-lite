@@ -1,16 +1,16 @@
 import { memo, useCallback, useState } from 'react';
 
-import type { ApiErrorView } from '../../shared/api/api-error.js';
+import type { RequestFailure } from '../../shared/api/api-error.js';
 import { Button } from '../../shared/ui/Button.js';
 import { ErrorNotice } from '../../shared/ui/ErrorNotice.js';
 
 interface LoginFormProps {
-  readonly busy: boolean;
-  readonly error: ApiErrorView | null;
+  readonly isBusy: boolean;
+  readonly error: RequestFailure | null;
   readonly onSubmit: (username: string, password: string) => void;
 }
 
-export const LoginForm = memo(function LoginForm({ busy, error, onSubmit }: LoginFormProps) {
+function LoginFormView({ isBusy, error, onSubmit }: LoginFormProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const submit = useCallback(
@@ -22,7 +22,7 @@ export const LoginForm = memo(function LoginForm({ busy, error, onSubmit }: Logi
   );
   return (
     <form className="form" onSubmit={submit}>
-      <h2>Log in</h2>
+      <h2>Sign in</h2>
       <p className="muted">Seeded players: alice / dropvault (admin), bob / dropvault.</p>
       <label>
         Username
@@ -44,9 +44,11 @@ export const LoginForm = memo(function LoginForm({ busy, error, onSubmit }: Logi
         />
       </label>
       {error !== null && <ErrorNotice error={error} />}
-      <Button type="submit" disabled={busy}>
-        {busy ? 'Logging in…' : 'Log in'}
+      <Button type="submit" disabled={isBusy}>
+        {isBusy ? 'Signing in…' : 'Sign in'}
       </Button>
     </form>
   );
-});
+}
+
+export const LoginForm = memo(LoginFormView);

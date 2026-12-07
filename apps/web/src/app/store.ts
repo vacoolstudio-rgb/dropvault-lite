@@ -1,24 +1,35 @@
 import { configureStore, createListenerMiddleware } from '@reduxjs/toolkit';
+import { setupListeners } from '@reduxjs/toolkit/query';
 
 import { sessionSlice } from '../features/auth/session.slice.js';
-import { api } from '../shared/api/api.js';
+import { api, PRIVATE_TAGS } from '../shared/api/api.js';
 import { sessionExpired } from '../shared/api/session-events.js';
 
-// A 401 anywhere drops every private cache entry, so nothing of the old session lingers.
-const listener = createListenerMiddleware();
-listener.startListening({
+// A 401 anywhere: the session slice clears itself and every private cache entry is dropped.
+export const unauthorizedListener = createListenerMiddleware();
+unauthorizedListener.startListening({
   actionCreator: sessionExpired,
   effect: (_action, { dispatch }) => {
-    dispatch(api.util.resetApiState());
+    dispatch(api.util.invalidateTags([...PRIVATE_TAGS]));
   },
 });
 
-export const store = configureStore({
-  reducer: { [api.reducerPath]: api.reducer, session: sessionSlice.reducer },
-  middleware: (getDefault) =>
-    // eslint-disable-next-line unicorn/prefer-spread -- RTK's middleware tuple type survives only concat()
-    getDefault().prepend(listener.middleware).concat(api.middleware),
-});
+export function createAppStore(): ReturnType<typeof buildStore> {
+  return buildStore();
+}
+
+function buildStore() {
+  return configureStore({
+    reducer: { [api.reducerPath]: api.reducer, session: sessionSlice.reducer },
+    middleware: (getDefault) =>
+      // eslint-disable-next-line unicorn/prefer-spread -- RTK's middleware tuple type survives only concat()
+      getDefault().prepend(unauthorizedListener.middleware).concat(api.middleware),
+  });
+}
+
+export const store = buildStore();
+// focus / visibilitychange listeners: refetchOnFocus and skipPollingIfUnfocused depend on them.
+setupListeners(store.dispatch);
 
 export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;

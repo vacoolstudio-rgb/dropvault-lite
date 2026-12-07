@@ -146,14 +146,77 @@ Per-line disables present in commit 1, each with its reason in place: `unicorn/p
   1. 200 parallel reservations from 200 distinct players on an offer with 20 units → exactly 20 succeed, `stock_reserved = 20`, the rest get 409 `SOLD_OUT`.
   2. With `FakeClock`: a reservation expires and its units return; a webhook delivered twice gives exactly one order.
 
-## 7. Frontend
+## 7. Frontend — working agreement (not a wish list)
 
-- Server data only via RTK Query. Nothing server-derived in `localStorage`.
-- Every time-dependent value is computed from `serverTime` (the `X-Server-Time` response header captured in `baseQuery`) through one ticking source, `useServerNow()` in `app/server-clock.ts`. No component calls `Date.now()`.
-- A purchase is shown as confirmed only when `GET /api/payments/:id` returns `status: "succeeded"`. The pay-page result and the redirect mean nothing.
-- Filters and page live in URL search params.
-- Pages are smart (queries, routing, dispatch). Everything below a page is dumb: props only, wrapped in `React.memo`.
-- Routes are lazy (`React.lazy` + `Suspense`).
+**Data**
+
+- One base query (`shared/api/base-query.ts`): sends cookies; every successful response is validated
+  with the endpoint's zod schema from `packages/contracts` (`extraOptions.schema`), a mismatch becomes a
+  `CONTRACT_MISMATCH` failure and a banner on the page, never a blank screen; the canonical error body
+  is parsed into `RequestFailure { status, code, message }`; retries at most twice and only on
+  network / 502 / 503 / 504, never on a 4xx; `X-Server-Time` of every response syncs the shared clock.
+- A 401 raises `sessionExpired`: the session slice clears and the private caches (`Session`,
+  `Reservation`, `Payment`, `Purchases`, `AdminOrders`) are invalidated; login and logout invalidate
+  the same set. Branch on `code` only, never on `message`.
+- Tags: `Session`, `Games`, `Offers`, `Offer`, `Reservation`, `Payment`, `Purchases`, `AdminOrders`. A
+  mutation invalidates exactly what it changed: reserve → `Offer` + `Reservation`; settle → `Payment`,
+  `Purchases`, `Offer`, `AdminOrders`; create drop → `Offers`.
+- Server data lives only in the RTK Query cache: nothing server-derived in `useState` or
+  `localStorage`, no `useEffect` + fetch, no manual `refetch`. Every URL sits in a `*.api.ts`
+  (`injectEndpoints`), nowhere else.
+
+**Time and status**
+
+- `shared/time/server-clock.ts` is the single ticking source: one offset, one `setInterval`,
+  subscriptions through `useSyncExternalStore`. `useServerNow()` re-renders once a second;
+  `useHasPassed(at)` and the status hooks are boundary subscriptions that re-render once, when the
+  answer changes. No intervals inside components, no clock slice in redux.
+- `shared/time/status.ts` computes `upcoming | live | sold_out` for an offer and `active | expired`
+  for a reservation from `opensAt` / `expiresAt` and the server clock exactly as the server does. The
+  Reserve button wakes up at the opening second, a reservation shows expired at its ending second and
+  the reservation cache is then re-read. The server stays the judge on every write.
+- `Countdown` subscribes to the clock itself; nobody passes `now` as a prop; a catalog card never
+  re-renders because a neighbour ticked.
+- Polling: offer list 5 s, offer page 2 s, pending payment 1 s and 0 once terminal; the interval is
+  derived from the cached status by a function (`paymentPollMs`), never toggled in an effect;
+  nothing polls in a hidden tab (`skipPollingIfUnfocused`, `setupListeners` for visibilitychange).
+- Formatting: `Intl`, `en-US`, the device time zone; minor units by currency from `Intl`
+  (USD 2, JPY 0), never a hard-coded `/100`.
+
+**Render and structure**
+
+- A page owns the hooks; everything it renders is `memo` with flat props; handlers are `useCallback`;
+  selectors and `selectFromResult` return primitives; lists are keyed by id; inline objects and arrays
+  in props are forbidden; filter input goes through `useDeferredValue`.
+- Filters and the page live in the URL: `/offers?q&gameId&category&opensFrom&opensTo&live&page`;
+  typing replaces the history entry, other changes push one; the search box debounces 300 ms inside
+  the filters component; the URL ↔ filters codec is `features/catalog/offers-filter.ts` with a unit test.
+- Every route is lazy with a Suspense fallback and an `errorElement` (`RouteError`); unknown paths
+  render `NotFoundPage`; `RequireAuth` wraps everything except `/login`; the session is resolved in the
+  shell so the header shows Sign in / Sign out correctly on the catalog too. Components are function
+  declarations with named exports; lazy pages are `import().then((m) => ({ default: m.Page }))`.
+- Lint for web: `react-hooks/exhaustive-deps` as error, `react/jsx-no-leaked-render`,
+  `react/function-component-definition`, `react-refresh/only-export-components`, `jsx-a11y`
+  recommended; every clickable thing is a `<button>`, every field has a `<label>`.
+- Styles: one `styles.css`, no UI library, readable flat markup.
+
+**Player flow**
+
+- Reserve is disabled when `sold_out` and before opening; with a live reservation from
+  `GET /api/me/reservations` the form is hidden and the reservation card with its countdown and Pay is shown.
+- Pay first creates the payment (`POST /api/payments`, idempotent), then goes to `/pay/:paymentId`;
+  the pay page shows the amount, succeed / fail / "deliver again" and the list of deliveries made with
+  the webhook's answer (duplicates visible); after a delivery it goes to `/payments/:id`.
+- `/payments/:id` trusts the API only: pending → poll, succeeded → confirmed with `orderId` and QR,
+  failed → link back to the offer, refund_required → honest text; no dead ends: every state links to
+  the offer or to purchases.
+- My purchases: every attempt with its status, QR (`qrcode.react`, encodes `orderId`) on the paid
+  ones, newest first.
+- `/admin`: create-drop form validated with the same `offerDraftSchema` and an orders table with
+  pagination; the header link appears for the admin role only.
+
+**Tests (vitest, no jsdom):** server clock, status rules, offers-filter codec, formatting, the
+unauthorized middleware. Component tests are out of scope.
 
 ## 8. Commits
 
