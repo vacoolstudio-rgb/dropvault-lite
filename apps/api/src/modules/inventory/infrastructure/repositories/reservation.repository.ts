@@ -28,6 +28,7 @@ interface OpensAtRow {
 }
 interface ReleasedRow {
   q: number;
+  expected: number;
 }
 
 // Statement order inside reserve() respects the lock order reservations -> offer_inventory.
@@ -94,6 +95,8 @@ export class PrismaReservationRepository implements ReservationRepository {
   async releaseExpired(now: Date, offerId?: string): Promise<number> {
     const offerFilter =
       offerId === undefined ? Prisma.empty : Prisma.sql`AND offer_id = ${offerId}::uuid`;
+    // The decrement re-checks its own precondition in WHERE; `expected` is how many offers had
+    // expired rows, so a short RETURNING means a counter disagreed with the rows (invariant breach).
     const rows = await this.db.$queryRaw<ReleasedRow[]>`
       WITH exp AS (
         UPDATE reservations SET status = 'expired'
@@ -103,8 +106,14 @@ export class PrismaReservationRepository implements ReservationRepository {
         SELECT offer_id, SUM(qty)::int AS q FROM exp GROUP BY offer_id
       )
       UPDATE offer_inventory i SET stock_reserved = i.stock_reserved - agg.q
-      FROM agg WHERE i.offer_id = agg.offer_id
-      RETURNING agg.q`;
+      FROM agg WHERE i.offer_id = agg.offer_id AND i.stock_reserved >= agg.q
+      RETURNING agg.q, (SELECT COUNT(*)::int FROM agg) AS expected`;
+    const expected = rows[0]?.expected ?? 0;
+    if (rows.length !== expected) {
+      throw new Error(
+        `invariant: releaseExpired updated ${rows.length} of ${expected} inventory rows`,
+      );
+    }
     let released = 0;
     for (const row of rows) released += row.q;
     return released;

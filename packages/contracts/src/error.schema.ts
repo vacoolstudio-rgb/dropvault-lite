@@ -17,6 +17,7 @@ export const errorCodes = [
   'PAYMENT_NOT_FOUND',
   'INVALID_SIGNATURE',
   'PROVIDER_DELIVERY_FAILED',
+  'SERVICE_UNAVAILABLE',
   'INTERNAL',
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];

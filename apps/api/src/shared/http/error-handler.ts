@@ -4,6 +4,8 @@ import {
   isResponseSerializationError,
 } from 'fastify-type-provider-zod';
 
+import { isDatabaseUnavailable } from '../db/db-availability.js';
+
 import type { App } from './app.types.js';
 import { HttpError } from './http-error.js';
 
@@ -46,6 +48,13 @@ export function registerErrorHandling(app: App): void {
         message: issue.message,
       }));
       void reply.status(400).send(body('VALIDATION_ERROR', 'Request validation failed', details));
+      return;
+    }
+    if (isDatabaseUnavailable(error)) {
+      request.log.error({ err: error }, 'database unavailable');
+      void reply
+        .status(503)
+        .send(body('SERVICE_UNAVAILABLE', 'The service is temporarily unavailable, try again'));
       return;
     }
     if (isResponseSerializationError(error)) {

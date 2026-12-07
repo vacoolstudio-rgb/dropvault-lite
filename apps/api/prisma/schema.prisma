@@ -116,6 +116,7 @@ model Payment {
   order         Order?
   inboxEvents   WebhookInbox[]
 
+  @@index([playerId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("payments")
 }
 

@@ -26,7 +26,12 @@ export class TransactionRunner {
           }
           return result;
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+        // explicit: the 2 s defaults turn a busy pool on a slow machine into P2024 and a 500
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+          maxWait: 10_000,
+          timeout: 10_000,
+        },
       );
     } catch (error: unknown) {
       if (error instanceof RollbackSignal && outcome.failure !== undefined) return outcome.failure;

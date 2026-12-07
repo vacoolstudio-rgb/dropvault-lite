@@ -235,3 +235,22 @@ with a retrofit of the commit-7 files._
 
 тесты SPA (vitest, без jsdom): server-clock, status, offers-filter кодек, format, unauthorized middleware. gate как раньше. в отчёте по коммитам 7–9: какие правила из этого списка выполнены где, и что из них не удалось
 ```
+
+## 7 — fix(db): transaction resilience and schema hardening (2026-12-07, sent during commit 8, applied after it)
+
+_Gloss: 15-minute box, happy path unchanged — explicit transaction maxWait/timeout, database
+unavailability mapped to 503 with a saturated-pool test, a guarded releaseExpired decrement,
+a migration with a payments index, CHECKs and fillfactor (migrate diff empty), page capped at 100,
+/api/health documented as liveness, known limitations listed in PLAN._
+
+```text
+коммит fix(db): устойчивость транзакций и схема, бокс 15 минут, поведение в happy path не меняется
+
+1 UnitOfWork: явные maxWait 10000 и timeout 10000 в $transaction; дефолтные 2 с на соединение дадут P2024 и 500 на медленной машине ревьюера в тесте на 200 параллельных
+2 обработчик ошибок: P1001, P1002, P1008, P1017, P2024, P2028 и ошибки соединения по тексту «can't reach database server», «server closed the connection», «Connection terminated» → 503 SERVICE_UNAVAILABLE, код добавить в contracts; тест: пул из одного соединения и занятая транзакция → 503, не 500
+3 releaseExpired: декремент inventory с защитным условием AND i.stock_reserved >= agg.q и проверкой числа строк, как требует правило «каждый UPDATE перепроверяет условие в WHERE»; 0 строк при непустом agg — invariant breach
+4 миграция: индекс payments (player_id, created_at DESC, id DESC); CHECK payments.amount_minor >= 0, orders.qty >= 1, orders.amount_minor >= 0; ALTER TABLE offer_inventory SET (fillfactor = 70); после миграции prisma migrate diff пустой — покажи
+5 contracts: page не больше 100, VALIDATION_ERROR выше
+6 /api/health переименовать в смысле, не в пути: в README назвать liveness; compose healthcheck остаётся на нём
+7 known limitations в PLAN одним списком: свипер без LIMIT, батч с FOR UPDATE SKIP LOCKED при тысячах активных броней; один экземпляр api (свипер и сид не рассчитаны на несколько); admin-список заказов считает total и строки двумя снимками; UUID v4 в PK, v7 через IdGenerator при росте; ILIKE без pg_trgm
+```

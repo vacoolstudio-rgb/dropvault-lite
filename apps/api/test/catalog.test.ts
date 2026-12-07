@@ -96,6 +96,9 @@ describe('catalog (R1, R2)', () => {
     expect(names(await list('&live=false'))).toHaveLength(4);
     const invalid = await context.app.inject({ method: 'GET', url: '/api/offers?category=hat' });
     expect(invalid.statusCode).toBe(400);
+    const tooFar = await context.app.inject({ method: 'GET', url: '/api/offers?page=101' });
+    expect(tooFar.statusCode).toBe(400);
+    expect(tooFar.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
   });
 
   it('returns one offer with available units and the per-player limit, 404 for unknown ids', async () => {
