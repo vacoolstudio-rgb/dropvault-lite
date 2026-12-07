@@ -4,13 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/main.ts",
+    "dev": "node --env-file-if-exists=../../.env --import tsx --watch src/main.ts",
     "build": "tsc -b tsconfig.build.json",
     "start": "node dist/main.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "tsx src/seed.ts"
+    "db:seed": "node --env-file-if-exists=../../.env --import tsx src/seed.ts"
   },
   "dependencies": {
     "@dropvault/contracts": "0.1.0",

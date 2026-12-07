@@ -254,3 +254,55 @@ a migration with a payments index, CHECKs and fillfactor (migrate diff empty), p
 6 /api/health переименовать в смысле, не в пути: в README назвать liveness; compose healthcheck остаётся на нём
 7 known limitations в PLAN одним списком: свипер без LIMIT, батч с FOR UPDATE SKIP LOCKED при тысячах активных броней; один экземпляр api (свипер и сид не рассчитаны на несколько); admin-список заказов считает total и строки двумя снимками; UUID v4 в PK, v7 через IdGenerator при росте; ILIKE без pg_trgm
 ```
+
+## 8 — Commit 10 fixes and the README / DECISIONS drafts (2026-12-07; the work landed in commit 10; this entry was meant for commit 11 and landed in commit 12 — the append step failed silently on a shell encoding error and was noticed after commit 11)
+
+_Gloss: D3 stays (no Order.refundRequired); the delivery log in useState is an accepted exception to
+record in CLAUDE.md §7; commit 10 in a 15-minute box: public catalog and offer page with "Sign in to
+reserve", settle tag by offer id or whole Offer type, "Reserve" without the hard-coded window,
+memoised payment selector, poll myReservations, silent /api/health in the log, 404 for an invalid id
+in params, PLAN line about the delivery log; then README (≤ 60 lines) and DECISIONS (≤ 100 lines,
+with an AI-workflow section and one real mistake) as drafts in chat, not committed._
+
+```text
+отчёт принял, по пункту 3: Order.refundRequired не нужен, решение в D3 правильное, оставь как есть. по пункту 2: журнал доставок в useState допустим как журнал взаимодействия страницы — запиши это исключение одной строкой в CLAUDE.md §7, чтобы правило не выглядело нарушенным молча.
+
+коммит 10, fix(web) + fix(api), бокс 15 минут. живой прогон идёт параллельно, его находки придут отдельным списком для коммита 11.
+
+1 каталог и страница оффера должны быть публичными: сейчас /offers редиректит на /login, а это витрина. RequireAuth остаётся на бронях, оплате, покупках и admin; на оффере без сессии форма брони заменяется кнопкой «Sign in to reserve» с возвратом на этот оффер после логина. GET /api/offers и /api/offers/:id уже без guard — проверь, что GET /api/games тоже. CLAUDE.md §7 поправить: «RequireAuth на всём, кроме /login, /offers и /offers/:id»
+2 settle инвалидирует { type: 'Offer', id: body.paymentId } — это id платежа, тег в никуда. брать offerId из закэшированного платежа через getState() + checkoutApi.endpoints.payment.select(paymentId) в invalidatesTags, либо инвалидировать тип Offer целиком
+3 ReserveForm: «Reserve for 5 minutes» захардкожено, TTL настраивается. подпись «Reserve», окно видно по отсчёту уже созданной брони
+4 PaymentPage: селектор checkoutApi.endpoints.payment.select(id) создаётся на каждый рендер; статус брать из того же usePaymentQuery и считать pollingInterval из него, либо селектор в useMemo по id
+5 myReservations не опрашивается: бронь с другого устройства появится только по фокусу вкладки. на странице оффера pollingInterval 5000 + skipPollingIfUnfocused для myReservations
+6 api: healthcheck раз в 3 секунды засоряет лог «incoming request / request completed». для /api/health logLevel: 'silent' на роуте (или disableRequestLogging с ручным логом остальных) — лог демо должен читаться
+7 api: /api/offers/ с хвостовым слешем и /api/offers/not-a-uuid отвечают 400; невалидный id в params — это 404 NOT_FOUND, ресурса с таким именем нет (тело и query остаются 400). одно место в обработчике ошибок: zod-ошибка в params → 404
+8 PLAN known limitations: один api-инстанс, свипер без LIMIT и прочее уже есть; добавь строку, что журнал доставок живёт в памяти страницы и пропадает при перезагрузке
+
+после коммита 10 без паузы: черновики README.md (не длиннее 60 строк: что это, запуск в три команды, тестовые логины включая admin, как запустить тесты, что из optional сделано и что вырезано, /api/health как liveness) и DECISIONS.md (не длиннее 100 строк: три решения брифа с вариантами и ценой, три строки «что кэшировать во время дропа и что никогда», раздел AI workflow: как настроен Claude и один реальный случай из этой сессии, где ты ошибся и как это поймали — из AI_LOG и коммитов, не выдуманный). черновики покажи в чате, не коммить: коммит 12 пойдёт после правок по ручному прогону, чтобы документы совпадали с финальным кодом
+```
+
+## 9 — Commit 11: the auth/me request storm, then docs (2026-12-08; the fix landed in commit 11, this entry in commit 12 for the same reason as entry 8)
+
+_Gloss: blocker found in the live run — an anonymous SPA load looped on GET /api/auth/me (about 100
+rps) because the rejected `me` query still provided the `Session` tag and the 401 listener
+invalidated it; four-part fix (listener without Session, baseQuery guards for auth/me and for an
+actually signed-in session, login/logout not invalidating Session, `me` providing the tag only on
+success) with a store.spec test and a manual check (one GET /api/auth/me per 30 s anonymous, again
+after login and sign out); README fence and local-development lines; DECISIONS gets this storm as a
+second real mistake; CLAUDE.md §7 line rewritten to the fix; then commit 12 docs with a claims check
+against the code and a clean-volume compose run; final report._
+
+```text
+коммит 10 принят. AI_LOG: да, промпт по коммиту 10 и этот — в коммит 11 с пометкой, к какому коммиту относится, историю не трогаем.
+
+коммит 11, fix(web), бокс 15 минут, сначала блокер:
+
+0 БЛОКЕР: при любой анонимной загрузке SPA (первое открытие, после Sign out, протухшая кука) приложение уходит в бесконечный цикл GET /api/auth/me — 3 300 запросов за 50 секунд при первом открытии /login, 22 000 за весь прогон, около 100 rps на API; видно в логах api и во вкладке Network. Механика: RTK Query записывает providesTags и при rejectedWithValue, поэтому me после 401 остаётся поставщиком тега Session; baseQuery на 401 диспатчит sessionExpired → listener инвалидирует PRIVATE_TAGS вместе с Session → me перезапрашивается → снова 401 → по кругу. Лечение: (а) listener на sessionExpired инвалидирует PRIVATE_TAGS без Session; (б) baseQuery не диспатчит sessionExpired для самого auth/me и только когда в session slice сейчас есть player (api.getState()); (в) login и logout не инвалидируют Session, состояние сессии меняет slice по matchFulfilled; (г) у me providesTags: (result) => result ? ['Session'] : [] как страховка. тест в store.spec: после me.rejected(401) и sessionExpired новый запрос me не стартует (следить за состоянием api.queries, что нет pending-записи). ручная проверка перед коммитом: docker compose up, открыть http://localhost:8080/login анонимно, в логе api ровно один GET /api/auth/me за 30 секунд; затем логин, Sign out — снова один
+1 README: закрыть code fence после docker compose up — в черновике он не закрыт и всё после уезжает в блок кода; добавить строку: повторный запуск с сохранённым volume не пересеивает, для свежего демо с дропом через 2 минуты — docker compose down -v && docker compose up --build; три строки «Develop locally»: docker compose up -d db, npm install, npm run dev (api на 3000, vite на 5173 с прокси /api), если укладывается в 60 строк
+2 DECISIONS: черновик принимаю. в разделе AI workflow добавь второй случай одним абзацем — этот шторм auth/me: придуман listener, который инвалидирует тот же тег, что предоставляет упавший запрос; тесты и gate его не видели, потому что ни один тест не поднимал приложение целиком; пойман живым прогоном по вкладке Network и логу api, закрыт в коммите 11 с тестом в store.spec. это честнее и сильнее, чем один пример, лимит 100 строк соблюдай
+3 CLAUDE.md §7: строка про sessionExpired переписать по факту исправления: что инвалидируется, что нет, и почему Session никогда не инвалидируется из обработчика 401
+
+после коммита 11 без паузы коммит 12, docs: README.md и DECISIONS.md из черновиков с правками выше, финальный AI_LOG.md, сверка каждого утверждения README/DECISIONS/PLAN с кодом (расхождения чинить в документах). перед коммитом: docker compose down -v && docker compose up --build с чистого тома, сценарий из README проходит (логин alice, бронь, оплата, повторная доставка → duplicate, покупки с QR). полный gate, коммит.
+
+финальный отчёт: список всех коммитов с хэшами и временем, итоговое число тестов и проб, что из брифа покрыто чем, known limitations одним списком. push не делать.
+```
