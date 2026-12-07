@@ -1,9 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
+import { RouterProvider } from 'react-router';
 
-import { App } from './app/App';
-import { store } from './app/store';
+import { router } from './app/router.js';
+import { store } from './app/store.js';
+import './styles.css';
 
 const container = document.querySelector('#root');
 if (container === null) {
@@ -13,7 +15,7 @@ if (container === null) {
 createRoot(container).render(
   <StrictMode>
     <Provider store={store}>
-      <App />
+      <RouterProvider router={router} />
     </Provider>
   </StrictMode>,
 );

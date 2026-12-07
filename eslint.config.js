@@ -143,7 +143,7 @@ export const configs = [
         {
           cases: { kebabCase: true, pascalCase: true },
           ignore: [
-            String.raw`\.(entity|vo|errors|interface|policy|query|service|repository|read-model|adapter|scheduler|factory|controller|dto|mapper|module|clock|schema|spec|test|probe)\.tsx?$`,
+            String.raw`\.(entity|vo|errors|interface|policy|query|service|repository|read-model|adapter|scheduler|factory|controller|dto|mapper|module|clock|schema|spec|test|probe|api|slice)\.tsx?$`,
           ],
         },
       ],
@@ -341,7 +341,7 @@ export const configs = [
     // The clock implementations are the only wall-clock readers; the lint config holds the selectors.
     files: [
       `${API}/shared/clock/system.clock.ts`,
-      `${WEB}/app/server-clock.ts`,
+      `${WEB}/shared/time/server-clock.ts`,
       'eslint.config.js',
     ],
     rules: { 'no-restricted-properties': 'off', 'no-restricted-syntax': 'off' },
