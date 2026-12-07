@@ -1,0 +1,42 @@
+import type { App, Controller } from '../../../../shared/http/app.types.js';
+import { currentPlayer, type SessionGuards } from '../../../../shared/http/session.js';
+import { unwrap } from '../../../../shared/http/unwrap.js';
+import type { PaymentService } from '../../application/index.js';
+import { PaymentIdParamsDto, PaymentRequestDto, PaymentViewDto } from '../dto/payment.dto.js';
+import { toPaymentView } from '../mappers/payment.mapper.js';
+
+export class PaymentController implements Controller {
+  constructor(
+    private readonly payments: PaymentService,
+    private readonly guards: SessionGuards,
+  ) {}
+
+  register(app: App): void {
+    app.post(
+      '/api/payments',
+      {
+        preHandler: this.guards.requireSession,
+        schema: { body: PaymentRequestDto.schema, response: { 201: PaymentViewDto.schema } },
+      },
+      async (request, reply) => {
+        const player = currentPlayer(request);
+        const payment = unwrap(await this.payments.create(player.id, request.body.reservationId));
+        void reply.status(201);
+        return toPaymentView(payment);
+      },
+    );
+
+    app.get(
+      '/api/payments/:id',
+      {
+        preHandler: this.guards.requireSession,
+        schema: { params: PaymentIdParamsDto.schema, response: { 200: PaymentViewDto.schema } },
+      },
+      async (request) => {
+        const player = currentPlayer(request);
+        const payment = unwrap(await this.payments.getOwned(player.id, request.params.id));
+        return toPaymentView(payment);
+      },
+    );
+  }
+}
