@@ -13,6 +13,9 @@ import { requestFailure, toRequestFailure } from './api-error.js';
 import { sessionExpired } from './session-events.js';
 
 const SERVER_TIME_HEADER = 'x-server-time';
+// Relative in the browser; absolute in node so the unit tests can stub fetch.
+const BASE_URL = 'location' in globalThis ? '/api' : 'http://localhost/api';
+const ME_URL = 'auth/me';
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 const MAX_RETRIES = 2;
 
@@ -21,7 +24,17 @@ export interface SchemaExtraOptions {
   readonly schema?: z.ZodType;
 }
 
-const rawBaseQuery = fetchBaseQuery({ baseUrl: '/api', credentials: 'same-origin' });
+const rawBaseQuery = fetchBaseQuery({ baseUrl: BASE_URL, credentials: 'same-origin' });
+
+// Reads the session slice without importing it (the slice imports the api, not the other way).
+const hasSignedInPlayer = (state: unknown): boolean =>
+  typeof state === 'object' &&
+  state !== null &&
+  'session' in state &&
+  typeof state.session === 'object' &&
+  state.session !== null &&
+  'player' in state.session &&
+  state.session.player !== null;
 
 const statusOf = (error: unknown): number | string | undefined => {
   if (typeof error !== 'object' || error === null || !('status' in error)) return undefined;
@@ -71,11 +84,19 @@ export const baseQuery: BaseQueryFn<
 > = async (args, api, extraOptions) => {
   const result = await retrying(args, api, {});
   syncServerTime(result.meta?.response?.headers.get(SERVER_TIME_HEADER));
+  const url = typeof args === 'string' ? args : args.url;
   if (result.error !== undefined) {
-    if (toRequestFailure(result.error).code === 'UNAUTHORIZED') api.dispatch(sessionExpired());
+    // auth/me answering 401 is the normal anonymous state, not an expired session; and a session
+    // can only expire if the slice currently holds a player. Both guards keep `me` from looping.
+    if (
+      url !== ME_URL &&
+      toRequestFailure(result.error).code === 'UNAUTHORIZED' &&
+      hasSignedInPlayer(api.getState())
+    ) {
+      api.dispatch(sessionExpired());
+    }
     return result;
   }
-  const url = typeof args === 'string' ? args : args.url;
   if (extraOptions.schema === undefined) {
     return contractMismatch(`Endpoint ${url} declares no response schema`, result.meta);
   }

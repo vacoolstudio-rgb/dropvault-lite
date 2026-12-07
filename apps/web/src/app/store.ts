@@ -2,15 +2,16 @@ import { configureStore, createListenerMiddleware } from '@reduxjs/toolkit';
 import { setupListeners } from '@reduxjs/toolkit/query';
 
 import { sessionSlice } from '../features/auth/session.slice.js';
-import { api, PRIVATE_TAGS } from '../shared/api/api.js';
+import { api, PRIVATE_DATA_TAGS } from '../shared/api/api.js';
 import { sessionExpired } from '../shared/api/session-events.js';
 
-// A 401 anywhere: the session slice clears itself and every private cache entry is dropped.
+// A 401 anywhere: the session slice clears itself and the private data caches are dropped.
+// Never `Session` here — see PRIVATE_DATA_TAGS.
 export const unauthorizedListener = createListenerMiddleware();
 unauthorizedListener.startListening({
   actionCreator: sessionExpired,
   effect: (_action, { dispatch }) => {
-    dispatch(api.util.invalidateTags([...PRIVATE_TAGS]));
+    dispatch(api.util.invalidateTags([...PRIVATE_DATA_TAGS]));
   },
 });
 

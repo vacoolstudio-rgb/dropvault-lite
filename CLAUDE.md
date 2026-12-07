@@ -155,9 +155,13 @@ Per-line disables present in commit 1, each with its reason in place: `unicorn/p
   `CONTRACT_MISMATCH` failure and a banner on the page, never a blank screen; the canonical error body
   is parsed into `RequestFailure { status, code, message }`; retries at most twice and only on
   network / 502 / 503 / 504, never on a 4xx; `X-Server-Time` of every response syncs the shared clock.
-- A 401 raises `sessionExpired`: the session slice clears and the private caches (`Session`,
-  `Reservation`, `Payment`, `Purchases`, `AdminOrders`) are invalidated; login and logout invalidate
-  the same set. Branch on `code` only, never on `message`.
+- A 401 on any endpoint except `auth/me`, and only while the session slice holds a player, raises
+  `sessionExpired`: the slice clears and the private data caches (`Reservation`, `Payment`,
+  `Purchases`, `AdminOrders`) are invalidated. `Session` is never invalidated from the 401 handler:
+  `me` provides that tag only when it succeeded, and invalidating it after a 401 refetches `me`, which
+  answers 401 again — the request storm found in the live run (fixed in commit 11, pinned by
+  `app/store.spec.ts`). Login and logout invalidate the same private data caches; the session state
+  itself follows their `matchFulfilled` in the slice. Branch on `code` only, never on `message`.
 - Tags: `Session`, `Games`, `Offers`, `Offer`, `Reservation`, `Payment`, `Purchases`, `AdminOrders`. A
   mutation invalidates exactly what it changed: reserve → `Offer` + `Reservation`; settle → `Payment`,
   `Purchases`, `Offer`, `AdminOrders`; create drop → `Offers`.
