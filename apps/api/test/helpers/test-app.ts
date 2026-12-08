@@ -1,4 +1,5 @@
 import { AppModule } from '../../src/app.module.js';
+import type { WebhookTransport } from '../../src/modules/checkout/checkout.module.js';
 import { FakeClock } from '../../src/shared/clock/fake.clock.js';
 import { ConfigService } from '../../src/shared/config/config.service.js';
 import {
@@ -30,6 +31,8 @@ export interface TestContextOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly prisma?: PrismaClientOptions;
   readonly loggerStream?: NodeJS.WritableStream;
+  // default: the webhook is delivered in-process through app.inject (no listening port under tests)
+  readonly webhookTransport?: (app: App) => WebhookTransport;
 }
 
 export async function createTestContext(
@@ -46,7 +49,21 @@ export async function createTestContext(
     prisma,
     startSweeper: false,
     ...(options.loggerStream !== undefined && { loggerStream: options.loggerStream }),
+    webhookTransport: options.webhookTransport ?? injectWebhookTransport,
   });
   await modules.app.ready();
   return { app: modules.app, modules, clock, prisma, config };
 }
+
+// Delivers the mock provider's webhook through app.inject: same handler, no socket.
+export const injectWebhookTransport = (app: App): WebhookTransport => ({
+  post: async (delivery) => {
+    const response = await app.inject({
+      method: 'POST',
+      url: new URL(delivery.url).pathname,
+      headers: delivery.headers,
+      payload: delivery.body,
+    });
+    return { status: response.statusCode, body: response.json() };
+  },
+});

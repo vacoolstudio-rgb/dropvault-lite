@@ -411,3 +411,13 @@ committed afterwards without the user's word. History untouched: no amend, rebas
 6 открыть страницу репозитория через gh repo view --web не нужно; проверь через gh api, что README рендерится (repos/<owner>/dropvault-lite/readme отвечает 200), что видно 5 файлов брифа: README.md, DECISIONS.md, AI_LOG.md, CLAUDE.md, docs/PLAN.md, и что репозиторий public
 7 итоговый отчёт одним блоком: ссылка на репозиторий, хэш последнего коммита и тег, число коммитов, число тестов и проб, результат проверки с чистого клона по шагам (что прошло, что нет), версия Node, на которой гонялись тесты. ничего не коммитить после этого отчёта без моего слова
 ```
+
+## 13 — Optional B: the settle transport seam (2026-12-08)
+
+_Gloss: a `WebhookTransport` port for the mock provider adapter, HTTP by default, in-process through
+`app.inject` in tests, the webhook URL composed by the composition root; tests for the owner check,
+502 on a delivery failure and on a non-2xx answer._
+
+```text
+❯ отчёт принят, делай Б: транспортный шов settle, бокс 15 минут
+```

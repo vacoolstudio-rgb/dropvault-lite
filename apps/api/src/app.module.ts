@@ -15,7 +15,12 @@ import {
 } from 'fastify-type-provider-zod';
 
 import { type CatalogModule, createCatalogModule } from './modules/catalog/catalog.module.js';
-import { type CheckoutModule, createCheckoutModule } from './modules/checkout/checkout.module.js';
+import {
+  type CheckoutModule,
+  createCheckoutModule,
+  httpWebhookTransport,
+  type WebhookTransport,
+} from './modules/checkout/checkout.module.js';
 import { createIdentityModule, type IdentityModule } from './modules/identity/identity.module.js';
 import {
   createInventoryModule,
@@ -60,6 +65,8 @@ export interface AppOptions {
   readonly startSweeper: boolean;
   // tests capture log lines through their own stream
   readonly loggerStream?: NodeJS.WritableStream;
+  // tests deliver the mock provider's webhook in-process; the default is HTTP over loopback
+  readonly webhookTransport?: (app: App) => WebhookTransport;
 }
 
 // Composition root: builds Fastify, creates the modules and registers them in a fixed order.
@@ -71,6 +78,7 @@ export class AppModule {
     prisma,
     startSweeper,
     loggerStream,
+    webhookTransport,
   }: AppOptions): Promise<AppModule> {
     const app = fastify({
       logger: {
@@ -160,6 +168,10 @@ export class AppModule {
       fulfilmentFor: inventory.fulfilmentFor,
       log: app.log,
       logger: moduleLogger('checkout'),
+      // The mock provider talks to this very process over loopback (docs/PLAN.md §5).
+      webhookUrl: `http://127.0.0.1:${config.get('PORT')}/api/webhooks/payment`,
+      webhookTransport:
+        webhookTransport === undefined ? httpWebhookTransport() : webhookTransport(app),
     });
     const catalog = createCatalogModule({
       prisma,

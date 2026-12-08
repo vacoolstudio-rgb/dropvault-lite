@@ -14,10 +14,12 @@ import {
   SettlementService,
   WebhookService,
 } from './application/index.js';
+import type { WebhookTransport } from './domain/index.js';
 import {
   createCheckoutUnitOfWork,
   type FulfilmentFactory,
   HmacWebhookSigner,
+  HttpWebhookTransport,
   MockProviderAdapter,
   PrismaOrderRepository,
   PrismaPaymentRepository,
@@ -30,6 +32,11 @@ import {
   PurchaseController,
   WebhookController,
 } from './presentation/index.js';
+
+export type { WebhookTransport } from './domain/index.js';
+
+// Default transport for the process: one HTTP POST over loopback.
+export const httpWebhookTransport = (): WebhookTransport => new HttpWebhookTransport();
 
 export interface CheckoutModule {
   readonly controllers: readonly Controller[];
@@ -47,21 +54,31 @@ export interface CheckoutModuleDependencies {
   readonly fulfilmentFor: FulfilmentFactory;
   readonly log: FastifyBaseLogger;
   readonly logger: Logger;
+  // where the mock provider delivers to and how (HTTP in the process, in-process in tests)
+  readonly webhookUrl: string;
+  readonly webhookTransport: WebhookTransport;
 }
 
 export function createCheckoutModule(deps: CheckoutModuleDependencies): CheckoutModule {
-  const { prisma, clock, ids, config, guards, fulfilmentFor, log, logger } = deps;
+  const {
+    prisma,
+    clock,
+    ids,
+    config,
+    guards,
+    fulfilmentFor,
+    log,
+    logger,
+    webhookUrl,
+    webhookTransport,
+  } = deps;
   const uow = createCheckoutUnitOfWork(prisma, fulfilmentFor, log);
   const payments = new PrismaPaymentRepository(prisma);
   const orders = new PrismaOrderRepository(prisma);
   const signer = new HmacWebhookSigner(config.get('WEBHOOK_SECRET'));
   const paymentService = new PaymentService({ clock, ids, uow, payments, orders, logger });
   const webhookService = new WebhookService({ clock, ids, uow, signer, logger });
-  // The mock provider talks to this very process over loopback (docs/PLAN.md §5).
-  const gateway = new MockProviderAdapter(
-    signer,
-    `http://127.0.0.1:${config.get('PORT')}/api/webhooks/payment`,
-  );
+  const gateway = new MockProviderAdapter(signer, webhookTransport, webhookUrl);
   const settlementService = new SettlementService(payments, gateway);
   const purchaseService = new PurchaseService(new PurchaseReadModel(prisma));
   return {

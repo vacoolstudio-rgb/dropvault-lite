@@ -13,6 +13,11 @@ export { Payment, type PaymentProps } from './entities/payment.entity.js';
 export type { ProviderGateway } from './interfaces/provider-gateway.interface.js';
 export type { WebhookSigner } from './interfaces/webhook-signer.interface.js';
 export type {
+  WebhookDelivery,
+  WebhookTransport,
+  WebhookTransportResponse,
+} from './interfaces/webhook-transport.interface.js';
+export type {
   AdminOrder,
   AdminOrderPage,
   Purchase,

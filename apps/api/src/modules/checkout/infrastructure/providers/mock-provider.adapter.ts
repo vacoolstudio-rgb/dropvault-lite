@@ -8,35 +8,38 @@ import {
 import { err, ok, type Result } from '../../../../shared/core/result.js';
 import {
   type CheckoutError,
+  type ProviderGateway,
   providerDeliveryFailed,
   type WebhookSigner,
+  type WebhookTransport,
 } from '../../domain/index.js';
 
-// The whole "payment provider": one signed POST to our own webhook. No queue, no retry; a 5 s
-// abort guards the request against a hung loopback call.
-export class MockProviderAdapter {
+// The whole "payment provider": sign the event and deliver it once through the transport.
+export class MockProviderAdapter implements ProviderGateway {
   constructor(
     private readonly signer: WebhookSigner,
+    private readonly transport: WebhookTransport,
     private readonly webhookUrl: string,
   ) {}
 
   async deliver(event: WebhookEvent): Promise<Result<WebhookResult, CheckoutError>> {
-    let response: Response;
+    let response;
     try {
-      response = await fetch(this.webhookUrl, {
-        method: 'POST',
+      response = await this.transport.post({
+        url: this.webhookUrl,
         headers: {
           'content-type': 'application/json',
           [WEBHOOK_SIGNATURE_HEADER]: this.signer.sign(event),
         },
         body: JSON.stringify(event),
-        signal: AbortSignal.timeout(5000),
       });
     } catch (error: unknown) {
       return err(providerDeliveryFailed(error instanceof Error ? error.message : 'network error'));
     }
-    if (!response.ok) return err(providerDeliveryFailed(`webhook answered ${response.status}`));
-    const parsed = webhookResultSchema.safeParse(await response.json());
+    if (response.status < 200 || response.status >= 300) {
+      return err(providerDeliveryFailed(`webhook answered ${response.status}`));
+    }
+    const parsed = webhookResultSchema.safeParse(response.body);
     return parsed.success
       ? ok(parsed.data)
       : err(providerDeliveryFailed('unexpected webhook body'));
