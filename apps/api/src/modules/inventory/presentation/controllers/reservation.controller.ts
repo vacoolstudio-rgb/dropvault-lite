@@ -1,4 +1,5 @@
 import type { App, Controller } from '../../../../shared/http/app.types.js';
+import type { QuietRoutes } from '../../../../shared/http/route-log-level.js';
 import { currentPlayer, type SessionGuards } from '../../../../shared/http/session.js';
 import { unwrap } from '../../../../shared/http/unwrap.js';
 import type { ReservationService } from '../../application/index.js';
@@ -14,6 +15,7 @@ export class ReservationController implements Controller {
   constructor(
     private readonly reservations: ReservationService,
     private readonly guards: SessionGuards,
+    private readonly routes: QuietRoutes,
   ) {}
 
   register(app: App): void {
@@ -52,7 +54,7 @@ export class ReservationController implements Controller {
     app.get(
       '/api/me/reservations',
       {
-        logLevel: 'warn',
+        logLevel: this.routes.quietLogLevel,
         preValidation: this.guards.requireSession,
         schema: { response: { 200: ReservationListDto.schema } },
       },

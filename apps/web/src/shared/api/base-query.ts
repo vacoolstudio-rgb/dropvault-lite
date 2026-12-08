@@ -36,24 +36,47 @@ const hasSignedInPlayer = (state: unknown): boolean =>
   'player' in state.session &&
   state.session.player !== null;
 
-const statusOf = (error: unknown): number | string | undefined => {
-  if (typeof error !== 'object' || error === null || !('status' in error)) return undefined;
-  const { status } = error;
-  return typeof status === 'number' || typeof status === 'string' ? status : undefined;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+// The numeric HTTP status behind an error, looking through PARSING_ERROR (an HTML 502 page from nginx).
+export const httpStatusOf = (error: unknown): number | undefined => {
+  if (!isRecord(error)) return undefined;
+  if (typeof error['status'] === 'number') return error['status'];
+  if (error['status'] === 'PARSING_ERROR' && typeof error['originalStatus'] === 'number')
+    return error['originalStatus'];
+  return undefined;
 };
 
-const isRetryable = (error: unknown): boolean => {
-  const status = statusOf(error);
-  return (
-    status === 'FETCH_ERROR' ||
-    status === 'TIMEOUT_ERROR' ||
-    (typeof status === 'number' && RETRYABLE_STATUSES.has(status))
-  );
+const isTransportFailure = (error: unknown): boolean =>
+  isRecord(error) && (error['status'] === 'FETCH_ERROR' || error['status'] === 'TIMEOUT_ERROR');
+
+export const isRetryable = (error: unknown): boolean =>
+  isTransportFailure(error) || RETRYABLE_STATUSES.has(httpStatusOf(error) ?? 0);
+
+export const isGet = (args: unknown): boolean => {
+  if (typeof args === 'string') return true;
+  if (!isRecord(args)) return false;
+  const method = args['method'];
+  return method === undefined || (typeof method === 'string' && method.toUpperCase() === 'GET');
 };
 
-// Retries only transport failures and gateway errors, at most twice; a 4xx is final.
+// Only a fresh answer may move the clock: a response served from the browser's HTTP cache (the
+// games list is cacheable for a minute) carries an old X-Server-Time and an Age header.
+export const shouldSyncClock = (
+  headers: { get(name: string): string | null } | undefined,
+): boolean => {
+  // no headers (undefined) and a cached answer (Age) both fall out here
+  if (headers?.get('age') !== null) return false;
+  const cacheControl = (headers.get('cache-control') ?? '').toLowerCase();
+  return cacheControl.includes('no-cache') || cacheControl.includes('no-store');
+};
+
+// Retries only GET, only transport failures and gateway errors, at most twice. A POST is never
+// retried: after a timeout the write may have happened (a second drop, a 409 on a real reservation).
 const retrying = retry(rawBaseQuery, {
-  retryCondition: (error, _args, { attempt }) => attempt <= MAX_RETRIES && isRetryable(error),
+  retryCondition: (error, args, { attempt }) =>
+    attempt <= MAX_RETRIES && isGet(args) && isRetryable(error),
 });
 
 // A 200 whose body is not what the contract promised: shown as a banner, never as a blank page.
@@ -74,7 +97,7 @@ const success = (
   meta: FetchBaseQueryMeta | undefined,
 ): { data: unknown; meta?: FetchBaseQueryMeta } => ({ data, ...(meta !== undefined && { meta }) });
 
-// One base query (CLAUDE.md §7): cookies travel, X-Server-Time feeds the shared clock, every
+// One base query (CLAUDE.md §7): cookies travel, fresh responses feed the shared clock, every
 // successful body is validated against its contract schema, a 401 ends the session everywhere.
 export const baseQuery: BaseQueryFn<
   string | FetchArgs,
@@ -83,7 +106,8 @@ export const baseQuery: BaseQueryFn<
   SchemaExtraOptions
 > = async (args, api, extraOptions) => {
   const result = await retrying(args, api, {});
-  syncServerTime(result.meta?.response?.headers.get(SERVER_TIME_HEADER));
+  const headers = result.meta?.response?.headers;
+  if (shouldSyncClock(headers)) syncServerTime(headers?.get(SERVER_TIME_HEADER));
   const url = typeof args === 'string' ? args : args.url;
   if (result.error !== undefined) {
     // auth/me answering 401 is the normal anonymous state, not an expired session; and a session

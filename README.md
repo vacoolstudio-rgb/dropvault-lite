@@ -48,13 +48,13 @@ npm install
 npm run dev
 ```
 
-`npm run dev` migrates, seeds, starts the api on :3000 and Vite on :5173 (`/api` proxied); variables
-come from `.env` (copy `.env.example`).
+`npm run dev` migrates, seeds, starts the api on :3000 and Vite on :5173 (`/api` proxied); `.env` from `.env.example`.
 
 ## Optional items (brief §6)
 
 Done: per-player purchase limit, QR code on each paid receipt, minimal admin page (create a drop,
 list orders), webhook signature check (HMAC-SHA256).
-Live stock: done by polling (list 5 s, offer 2 s, pending payment 1 s), not by push; cache write-up:
+Live stock: done by polling (list 5 s, offer 2 s, pending payment 1 s, 5 s after two minutes), not by push; cache write-up:
 the "Caching during a live drop" section of `DECISIONS.md`. Nothing was cut from the plan; known limitations are in
-`docs/PLAN.md` §8 (single api instance, sweeper without LIMIT, cookie not `Secure` behind plain http).
+`docs/PLAN.md` §8 (single api instance, sweeper without LIMIT; the cookie is not `Secure` because compose
+serves plain http — set `COOKIE_SECURE=true` behind https; login is limited to 10/min per ip+username, 429).

@@ -6,6 +6,7 @@ import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
 import type { Logger } from '../../shared/core/logger.interface.js';
 import type { PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
+import type { QuietRoutes } from '../../shared/http/route-log-level.js';
 import type { SessionGuards } from '../../shared/http/session.js';
 
 import {
@@ -57,6 +58,7 @@ export interface CheckoutModuleDependencies {
   // where the mock provider delivers to and how (HTTP in the process, in-process in tests)
   readonly webhookUrl: string;
   readonly webhookTransport: WebhookTransport;
+  readonly quietLogLevel: QuietRoutes['quietLogLevel'];
 }
 
 export function createCheckoutModule(deps: CheckoutModuleDependencies): CheckoutModule {
@@ -71,7 +73,9 @@ export function createCheckoutModule(deps: CheckoutModuleDependencies): Checkout
     logger,
     webhookUrl,
     webhookTransport,
+    quietLogLevel,
   } = deps;
+  const routes = { quietLogLevel };
   const uow = createCheckoutUnitOfWork(prisma, fulfilmentFor, log);
   const payments = new PrismaPaymentRepository(prisma);
   const orders = new PrismaOrderRepository(prisma);
@@ -83,10 +87,10 @@ export function createCheckoutModule(deps: CheckoutModuleDependencies): Checkout
   const purchaseService = new PurchaseService(new PurchaseReadModel(prisma));
   return {
     controllers: [
-      new PaymentController(paymentService, guards),
+      new PaymentController(paymentService, guards, routes),
       new WebhookController(webhookService),
       new MockProviderController(settlementService, guards),
-      new PurchaseController(purchaseService, guards),
+      new PurchaseController(purchaseService, guards, routes),
       new AdminOrderController(purchaseService, guards),
     ],
     paymentService,

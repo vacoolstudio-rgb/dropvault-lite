@@ -1,4 +1,5 @@
 import type { App, Controller } from '../../../../shared/http/app.types.js';
+import type { QuietRoutes } from '../../../../shared/http/route-log-level.js';
 import { currentPlayer, type SessionGuards } from '../../../../shared/http/session.js';
 import { unwrap } from '../../../../shared/http/unwrap.js';
 import type { PaymentService } from '../../application/index.js';
@@ -9,6 +10,7 @@ export class PaymentController implements Controller {
   constructor(
     private readonly payments: PaymentService,
     private readonly guards: SessionGuards,
+    private readonly routes: QuietRoutes,
   ) {}
 
   register(app: App): void {
@@ -35,7 +37,7 @@ export class PaymentController implements Controller {
     app.get(
       '/api/payments/:id',
       {
-        logLevel: 'warn',
+        logLevel: this.routes.quietLogLevel,
         preValidation: this.guards.requireSession,
         schema: { params: PaymentIdParamsDto.schema, response: { 200: PaymentViewDto.schema } },
       },

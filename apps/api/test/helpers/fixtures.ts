@@ -6,7 +6,7 @@ import type { OfferCategory } from '@prisma/client';
 import type { ConfigService } from '../../src/shared/config/config.service.js';
 import type { PrismaClient } from '../../src/shared/db/prisma.client.js';
 import type { App } from '../../src/shared/http/app.types.js';
-import { SESSION_COOKIE } from '../../src/shared/http/session.js';
+import { encodeSessionValue, SESSION_COOKIE } from '../../src/shared/http/session.js';
 import { hashPassword } from '../../src/shared/security/password-hash.js';
 
 export const TEST_PASSWORD = 'test-password';
@@ -104,8 +104,15 @@ export async function inventoryOf(
 }
 
 // A real signed cookie, minted without the login round-trip (used where hundreds are needed).
-export function sessionCookie(config: ConfigService, playerId: string): string {
-  return `${SESSION_COOKIE}=${sign(playerId, config.get('SESSION_SECRET'))}`;
+// Issued at the earliest test clock of the suite, inside the 24 h TTL for every test context.
+const DEFAULT_ISSUED_AT = new Date('2026-12-07T09:00:00.000Z');
+
+export function sessionCookie(
+  config: ConfigService,
+  playerId: string,
+  issuedAt: Date = DEFAULT_ISSUED_AT,
+): string {
+  return `${SESSION_COOKIE}=${sign(encodeSessionValue(playerId, issuedAt), config.get('SESSION_SECRET'))}`;
 }
 
 // The login round-trip, for the tests that are about login itself.

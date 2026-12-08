@@ -54,13 +54,16 @@ apps/api/src/
       controllers/*.controller.ts  dto/*.dto.ts  mappers/*.mapper.ts  index.ts
     <module>.module.ts   create<Module>Module(deps): wiring, manual DI, the only import surface for others
   shared/
-    core/              result.ts, clock.interface.ts, id-generator.interface.ts, domain-error.ts — the only shared code domain may import
+    core/              result.ts, clock.interface.ts, id-generator.interface.ts, logger.interface.ts,
+                       ttl-cache.interface.ts, domain-error.ts, invariant-violation.ts — the only shared code domain may import
     clock/             system.clock.ts, fake.clock.ts
     config/            env.schema.ts, config.service.ts
     db/                prisma.client.ts, transaction-runner.ts, pg-error.ts (infrastructure and wiring only)
     ids/               random-id.generator.ts, sequential-id.generator.ts
     http/              app.types.ts, http-error.ts, error-status.ts, error-handler.ts, unwrap.ts,
-                       zod-dto.ts, session.ts
+                       zod-dto.ts, session.ts, cache-policy.ts, secret-mask.ts, route-log-level.ts
+    cache/             in-memory-ttl.cache.ts (TtlCache implementation on the Clock)
+    logging/           pino.logger.ts, null.logger.ts (Logger implementations)
     security/          password-hash.ts
   seed/, seed.ts       idempotent seed (process entry + function)
 apps/web/src/          app/ (store, router, shell, hooks), shared/{api,time,ui}/, features/<auth|catalog|reservations|checkout|orders|admin>/
@@ -151,7 +154,8 @@ Per-line disables, each with its reason in place: `unicorn/prefer-spread` in `ap
 
 **Data**
 
-- One base query (`shared/api/base-query.ts`): sends cookies; every successful response is validated
+- One base query (`shared/api/base-query.ts`): sends cookies; retries only `GET` (string args or
+  `method ?? 'GET'`), never a `POST`; every successful response is validated
   with the endpoint's zod schema from `packages/contracts` (`extraOptions.schema`), a mismatch becomes a
   `CONTRACT_MISMATCH` failure and a banner on the page, never a blank screen; the canonical error body
   is parsed into `RequestFailure { status, code, message }`; retries at most twice and only on
@@ -161,8 +165,11 @@ Per-line disables, each with its reason in place: `unicorn/prefer-spread` in `ap
   `Purchases`, `AdminOrders`) are invalidated. `Session` is never invalidated from the 401 handler:
   `me` provides that tag only when it succeeded, and invalidating it after a 401 refetches `me`, which
   answers 401 again — the request storm found in the live run (fixed in commit 11, pinned by
-  `app/store.spec.ts`). Login and logout invalidate the same private data caches; the session state
-  itself follows their `matchFulfilled` in the slice. Branch on `code` only, never on `message`.
+  `app/store.spec.ts`). The session slice reads `me` strictly: a 401 means anonymous; a duplicate
+  in-flight request (RTK `condition` rejection) changes nothing; a network or 5xx failure leaves the
+  session unresolved and `RequireAuth` shows a retry instead of redirecting a deep link to `/login`.
+  Login and logout invalidate the same private data caches; the session state itself follows their
+  `matchFulfilled` in the slice. Branch on `code` only, never on `message`.
 - Tags: `Session`, `Games`, `Offers`, `Offer`, `Reservation`, `Payment`, `Purchases`, `AdminOrders`. A
   mutation invalidates exactly what it changed: reserve → `Offer` + `Reservation`; settle → `Payment`,
   `Purchases`, `Offer`, `Reservation`, `AdminOrders` (the paid reservation is converted); create drop → `Offers`.
@@ -175,7 +182,9 @@ Per-line disables, each with its reason in place: `unicorn/prefer-spread` in `ap
 **Time and status**
 
 - `shared/time/server-clock.ts` is the single ticking source: one offset, one `setInterval`,
-  subscriptions through `useSyncExternalStore`. `useServerNow()` re-renders once a second;
+  subscriptions through `useSyncExternalStore`. The clock syncs only from fresh answers: responses
+  whose `Cache-Control` says `no-cache` or `no-store` and that carry no `Age` header; a cached
+  `/api/games` (max-age 60) must never move the clock backwards. `useServerNow()` re-renders once a second;
   `useHasPassed(at)` and the status hooks are boundary subscriptions that re-render once, when the
   answer changes. No intervals inside components, no clock slice in redux.
 - `shared/time/status.ts` computes `upcoming | live | sold_out` for an offer and `active | expired`

@@ -5,6 +5,7 @@ import { createTestContext, type TestContext } from './helpers/test-app.js';
 
 const T0 = new Date('2026-12-07T19:00:00.000Z');
 const SESSION_CACHE_TTL_MS = 30_000;
+const SESSION_TTL_MS = 24 * 3_600_000;
 
 // Known limitation made explicit: a resolved session is cached for 30 s per player id.
 describe('session cache', () => {
@@ -67,5 +68,24 @@ describe('session cache', () => {
       headers: { cookie },
     });
     expect(afterLogout.statusCode).toBe(401);
+  });
+
+  it('a cookie older than SESSION_TTL_HOURS is refused by the server clock, whatever the browser kept', async () => {
+    const player = await createPlayer(context.prisma);
+    const cookie = sessionCookie(context.config, player.id, context.clock.now());
+    const fresh = await context.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie },
+    });
+    expect(fresh.statusCode).toBe(200);
+    context.clock.advance(SESSION_TTL_MS + 60_000);
+    const stale = await context.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie },
+    });
+    expect(stale.statusCode).toBe(401);
+    context.clock.set(T0);
   });
 });

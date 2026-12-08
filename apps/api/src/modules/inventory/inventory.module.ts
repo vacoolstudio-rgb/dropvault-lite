@@ -6,6 +6,7 @@ import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
 import type { Logger } from '../../shared/core/logger.interface.js';
 import type { Db, PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
+import type { QuietRoutes } from '../../shared/http/route-log-level.js';
 import type { SessionGuards } from '../../shared/http/session.js';
 
 import { type ReservationFulfilment, ReservationService } from './application/index.js';
@@ -33,6 +34,7 @@ export interface InventoryModuleDependencies {
   readonly guards: SessionGuards;
   readonly log: FastifyBaseLogger;
   readonly logger: Logger;
+  readonly quietLogLevel: QuietRoutes['quietLogLevel'];
 }
 
 export function createInventoryModule({
@@ -43,6 +45,7 @@ export function createInventoryModule({
   guards,
   log,
   logger,
+  quietLogLevel,
 }: InventoryModuleDependencies): InventoryModule {
   const reservationService = new ReservationService({
     clock,
@@ -57,7 +60,7 @@ export function createInventoryModule({
     config.get('SWEEP_INTERVAL_SECONDS') * 1000,
   );
   return {
-    controllers: [new ReservationController(reservationService, guards)],
+    controllers: [new ReservationController(reservationService, guards, { quietLogLevel })],
     reservationService,
     scheduler,
     fulfilmentFor: reservationFulfilmentFor,

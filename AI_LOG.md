@@ -421,3 +421,42 @@ _Gloss: a `WebhookTransport` port for the mock provider adapter, HTTP by default
 ```text
 ❯ отчёт принят, делай Б: транспортный шов settle, бокс 15 минут
 ```
+
+## 14 — Commit 19: live-run leftovers and the third audit iteration N1–N6 (2026-12-08, commit 19)
+
+_Gloss: GET-only retries and PARSING_ERROR handling in base-query — promised in the message of
+daf0856 (commit 14) but the file never changed; done here, with unit tests — "what daf0856 promised
+is done in commit 19"; the SPA clock syncs only from fresh non-cacheable answers (N1); strict `me`
+rejection handling with a retry (N3); N4 clean-ups; a session cookie that carries its issue time and
+is refused after the TTL by the server clock; one cookie reader for guards and logout; db-availability
+probes that cannot be served from the in-process cache; quiet polling routes never raise the log
+level above the configured one (clean test output); documents aligned._
+
+```text
+коммит 19, fix(web,api): хвосты ручного прогона и третья итерация аудита (N1–N6). обычный коммит и push, историю не трогать. бокс 25 минут.
+
+SPA
+1 base-query: ретраи только для GET (строковый args или args.method ?? 'GET'); при status 'PARSING_ERROR' смотреть error.originalStatus — 502/503/504 считаются 5xx: ретрай для GET и код SERVICE_UNAVAILABLE с текстом «The service is temporarily unavailable» в toRequestFailure; unit-тесты на isRetryable и toRequestFailure. сообщение коммита daf0856 это уже заявляло, а код не менялся — в AI_LOG к этому коммиту одна честная строка: «обещанное в daf0856 сделано в коммите 19»
+2 N1, регрессия кэширования: syncServerTime вызывается на каждом ответе, а /api/games теперь отдаётся с max-age=60 — ответ из HTTP-кэша браузера приносит старый X-Server-Time и откатывает часы SPA назад; на /admin никто не опрашивает, и часы остаются сдвинутыми. синхронизировать часы только с ответов, у которых Cache-Control содержит no-cache или no-store, и никогда при наличии заголовка Age; unit-тест. класс /api/games не менять
+3 N3, session.slice: me.matchRejected срабатывает и на condition-rejection RTK (action.meta.condition === true, payload undefined) и на сетевую ошибку первой загрузки — в обоих случаях { player: null, resolved: true } и deep-link на приватную страницу улетает на /login при живой куке. правка: при meta.condition состояние не трогать; при не-401 отказе resolved остаётся false, RequireAuth показывает ошибку с кнопкой «повторить» вместо редиректа; тест в store.spec на оба случая, а первый тест store.spec, который проверяет пустой кэш и проходит всегда, заменить на реальный: me.fulfilled → sessionExpired → приватные теги инвалидированы, Session нет
+4 N4: isFetching убрать из selectFromResult в OfferPage (ререндер каждые 5 с); DropForm: пустая цена не превращается в Number('') = 0 — required и валидация до Number; «Deliver again» disabled при refund_required; AdminPage.pageFrom клампит ≤ 100; liveReservationFor удалить
+5 CLAUDE.md §7: строка про сессию и про часы по факту правок 2 и 3
+
+API
+6 сессия: значение куки — голый подписанный playerId без времени выдачи, сервер возраст не проверяет; Max-Age действует только на браузер, перехваченное значение работает бессрочно. PLAN §8 обещает «не отзывается до истечения SESSION_TTL_HOURS» — сейчас неправда. в куку класть `${playerId}.${issuedAtMs}` под той же подписью, при резолве отвергать старше SESSION_TTL_HOURS по Clock (401); тест с FakeClock: сдвиг на TTL + 1 минута → 401
+7 N5: db-availability.test зондирует /api/games, который теперь кэшируется в процессе — тест может стать ложно-зелёным; зондировать /api/ready и /api/offers
+8 N6: logout-контроллер сам разбирает подпись куки — вынести чтение playerId из куки в одну функцию session.ts и использовать её в guard и в logout
+
+Документы
+9 CLAUDE.md:129 путь web/app/server-clock.ts → apps/web/src/shared/time/server-clock.ts, остальные пути таблицы сверить с деревом; упомянуть shared/cache, ttl-cache.interface, invariant-violation, cache-policy, logging в §3
+10 PLAN: §2 POST /api/admin/offers даёт 404 GAME_NOT_FOUND, admin orders отдаёт page/pageSize, §8 «9 variables» → 11, «pending payment 1 s» → «1 с, через 2 минуты 5 с»; README known limitations: «Secure выключен, потому что compose ходит по http; за https-прокси COOKIE_SECURE=true»; README/DECISIONS упомянуть лимит логина (10 в минуту по ip и username, 429 TOO_MANY_REQUESTS)
+
+11 тесты пишут в stdout строки warn и error (security.rejected из surface.test, database unavailable из db-availability.test) несмотря на LOG_LEVEL=silent в test-env: эти тесты поднимают приложение с другим уровнем или без loggerStream. вывод тестов должен быть чистым — либо silent, либо захват через loggerStream, как в logging.test
+
+не делаем и так и записано в DECISIONS: пагинация покупок (B8), таблица сессий (B1 полностью), правила резерва в домен (A1), опции модулей (A4). транспортный шов settle (Б) уже сделан отдельным коммитом и остаётся
+
+gate, AI_LOG в том же коммите, push, тег submission переставить не нужно — в отчёте указать новый хэш HEAD
+```
+
+Note on daf0856 (commit 14): its message claimed GET-only retries and PARSING_ERROR handling in
+base-query; the file was not changed by that commit. What daf0856 promised is done in commit 19.

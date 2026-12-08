@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router';
 import { toRequestFailure } from '../../shared/api/api-error.js';
 import { ErrorNotice } from '../../shared/ui/ErrorNotice.js';
 import { useGamesQuery } from '../catalog/catalog.api.js';
+import { MAX_PAGE } from '../catalog/offers-filter.js';
 import { Pager } from '../catalog/Pager.js';
 
 import { useAdminOrdersQuery, useCreateOfferMutation } from './admin.api.js';
@@ -17,7 +18,7 @@ const NO_ORDERS: never[] = [];
 
 const pageFrom = (params: URLSearchParams): number => {
   const page = Math.trunc(Number(params.get('page') ?? '1'));
-  return Number.isSafeInteger(page) && page >= 1 ? page : 1;
+  return Number.isSafeInteger(page) && page >= 1 ? Math.min(page, MAX_PAGE) : 1;
 };
 
 export function AdminPage(): JSX.Element {

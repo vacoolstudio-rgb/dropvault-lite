@@ -34,6 +34,10 @@ const EMPTY: DraftFields = {
 };
 
 // The same contract schema the API validates with; field errors come from zod, not from the form.
+// An empty numeric field is "missing", never 0: the number is parsed only when something was typed.
+const numberOrMissing = (value: string): number | undefined =>
+  value.trim() === '' ? undefined : Number(value);
+
 const parseDraft = (
   fields: DraftFields,
 ): { draft?: OfferDraft; issues: Record<string, string> } => {
@@ -42,11 +46,11 @@ const parseDraft = (
     gameId: fields.gameId,
     name: fields.name,
     category: fields.category,
-    priceMinor: Number(fields.priceMinor),
+    priceMinor: numberOrMissing(fields.priceMinor),
     currency: 'USD',
     opensAt: Number.isNaN(opensAtMs) ? '' : new Date(opensAtMs).toISOString(),
-    stockTotal: Number(fields.stockTotal),
-    ...(fields.perPlayerLimit !== '' && { perPlayerLimit: Number(fields.perPlayerLimit) }),
+    stockTotal: numberOrMissing(fields.stockTotal),
+    ...(fields.perPlayerLimit.trim() !== '' && { perPlayerLimit: Number(fields.perPlayerLimit) }),
   });
   if (result.success) return { draft: result.data, issues: {} };
   const issues: Record<string, string> = {};
@@ -107,6 +111,7 @@ function DropFormView({ games, isBusy, error, createdName, onCreate }: DropFormP
         <input
           type="number"
           min="0"
+          required
           value={fields.priceMinor}
           onChange={(event) => update({ priceMinor: event.target.value })}
         />
@@ -126,6 +131,7 @@ function DropFormView({ games, isBusy, error, createdName, onCreate }: DropFormP
         <input
           type="number"
           min="1"
+          required
           value={fields.stockTotal}
           onChange={(event) => update({ stockTotal: event.target.value })}
         />

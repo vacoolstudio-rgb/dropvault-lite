@@ -48,13 +48,16 @@ describe('database unavailable -> 503', () => {
     );
     await inside.promise;
 
-    const response = await context.app.inject({ method: 'GET', url: '/api/games' });
+    // /api/games is cached in process and would stay green; probe the paths that must hit the database
+    const ready = await context.app.inject({ method: 'GET', url: '/api/ready' });
+    expect(ready.statusCode).toBe(503);
+    const response = await context.app.inject({ method: 'GET', url: '/api/offers' });
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ error: { code: 'SERVICE_UNAVAILABLE' } });
 
     gate.resolve();
     await busy;
-    const recovered = await context.app.inject({ method: 'GET', url: '/api/games' });
+    const recovered = await context.app.inject({ method: 'GET', url: '/api/offers' });
     expect(recovered.statusCode).toBe(200);
   });
 });

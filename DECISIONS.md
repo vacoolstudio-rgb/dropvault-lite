@@ -14,8 +14,7 @@ Under READ COMMITTED Postgres re-evaluates the `WHERE` on the newest row version
 wait, so 200 concurrent requests serialize on one row and exactly 20 pass. `CHECK` constraints on
 the counters are the last line of defence; a partial unique index allows one active reservation per
 player and offer. Lock order everywhere: `payments → reservations → offer_inventory`.
-Code: `apps/api/src/modules/inventory/infrastructure/repositories/reservation.repository.ts`,
-migration `apps/api/prisma/migrations/*_init`.
+Code: `apps/api/src/modules/inventory/infrastructure/repositories/reservation.repository.ts`, migration `*_init`.
 
 Trade-off: one hot row per offer (fine for pooled stock); losers pay an `INSERT` plus rollback.
 
@@ -52,8 +51,7 @@ the reservation affects zero rows, so no order is created, the units are release
 had not done it yet, the payment becomes `refund_required` and the provider gets 200. Re-reserving
 would need a second reservation path and could break the stock invariant; "first to pay inside the
 window wins" is the drop's contract.
-Code: `apps/api/src/modules/checkout/application/services/webhook.service.ts`,
-`apps/api/test/checkout.test.ts` (R12, R13, R19).
+Code: `apps/api/src/modules/checkout/application/services/webhook.service.ts`, `apps/api/test/checkout.test.ts`.
 
 ## Caching during a live drop
 
@@ -74,7 +72,9 @@ Code: `apps/api/src/modules/checkout/application/services/webhook.service.ts`,
 
 Request lines carry `x-request-id`; every business step is one structured `event` line through a
 `Logger` port; 401 / 403 and bad signatures are `warn` security events; cookies, signatures and
-secrets are redacted. Metrics and tracing are out of the brief: one instance, the log answers "what happened".
+secrets are redacted. Login is rate-limited (10/min per ip+username, 429); nothing else is. Metrics and
+tracing are out of the brief. Not done by decision: purchases pagination, a sessions table, reservation
+rules in the domain, module option objects.
 
 ## AI workflow
 

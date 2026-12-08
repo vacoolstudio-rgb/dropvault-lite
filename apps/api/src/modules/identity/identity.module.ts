@@ -38,18 +38,19 @@ export function createIdentityModule({
     }),
     logger,
   );
-  const guards = createSessionGuards((playerId) => authService.resolveSession(playerId));
-  const cookie = {
-    maxAgeSeconds: config.get('SESSION_TTL_HOURS') * 3600,
-    secure: config.get('COOKIE_SECURE'),
-  };
+  const ttlMs = config.get('SESSION_TTL_HOURS') * 3_600_000;
+  const guards = createSessionGuards((playerId) => authService.resolveSession(playerId), {
+    clock,
+    ttlMs,
+  });
+  const cookie = { maxAgeSeconds: ttlMs / 1000, secure: config.get('COOKIE_SECURE') };
   const loginLimit: LoginRateLimit = {
     enabled: config.get('NODE_ENV') !== 'test',
     max: 10,
     windowMs: 60_000,
   };
   return {
-    controllers: [new AuthController(authService, guards, cookie, loginLimit)],
+    controllers: [new AuthController(authService, guards, cookie, loginLimit, clock)],
     guards,
     authService,
   };

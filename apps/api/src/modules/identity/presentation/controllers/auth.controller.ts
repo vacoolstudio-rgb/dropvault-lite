@@ -1,11 +1,12 @@
 import type { FastifyRequest } from 'fastify';
 
+import type { Clock } from '../../../../shared/core/clock.interface.js';
 import type { App, Controller } from '../../../../shared/http/app.types.js';
 import {
   clearSessionCookie,
   currentPlayer,
-  SESSION_COOKIE,
   type SessionCookieOptions,
+  sessionCookieValueOf,
   type SessionGuards,
   setSessionCookie,
 } from '../../../../shared/http/session.js';
@@ -34,6 +35,7 @@ export class AuthController implements Controller {
     private readonly guards: SessionGuards,
     private readonly cookie: SessionCookieOptions,
     private readonly loginLimit: LoginRateLimit,
+    private readonly clock: Clock,
   ) {}
 
   register(app: App): void {
@@ -55,16 +57,15 @@ export class AuthController implements Controller {
       },
       async (request, reply) => {
         const player = unwrap(await this.auth.login(request.body.username, request.body.password));
-        setSessionCookie(reply, player.id, this.cookie);
+        setSessionCookie(reply, player.id, this.clock.now(), this.cookie);
         return toSessionResponse(player);
       },
     );
 
     app.post('/api/auth/logout', async (request, reply) => {
       // drop the cached session of whoever is logging out; anonymous callers still get a 204
-      const raw = request.cookies[SESSION_COOKIE];
-      const unsigned = raw === undefined ? undefined : request.unsignCookie(raw);
-      if (unsigned?.valid) this.auth.forget(unsigned.value);
+      const value = sessionCookieValueOf(request);
+      if (value !== undefined) this.auth.forget(value.playerId);
       clearSessionCookie(reply);
       await reply.status(204).send();
     });

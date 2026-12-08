@@ -4,6 +4,7 @@ import type { IdGenerator } from '../../shared/core/id-generator.interface.js';
 import type { Logger } from '../../shared/core/logger.interface.js';
 import type { PrismaClient } from '../../shared/db/prisma.client.js';
 import type { Controller } from '../../shared/http/app.types.js';
+import type { QuietRoutes } from '../../shared/http/route-log-level.js';
 import type { SessionGuards } from '../../shared/http/session.js';
 
 import { CatalogService } from './application/index.js';
@@ -25,6 +26,7 @@ export interface CatalogModuleDependencies {
   readonly ids: IdGenerator;
   readonly guards: SessionGuards;
   readonly logger: Logger;
+  readonly quietLogLevel: QuietRoutes['quietLogLevel'];
 }
 
 const GAMES_CACHE_TTL_MS = 60_000;
@@ -35,6 +37,7 @@ export function createCatalogModule({
   ids,
   guards,
   logger,
+  quietLogLevel,
 }: CatalogModuleDependencies): CatalogModule {
   const catalogService = new CatalogService({
     clock,
@@ -47,7 +50,7 @@ export function createCatalogModule({
   });
   return {
     controllers: [
-      new OfferController(catalogService),
+      new OfferController(catalogService, { quietLogLevel }),
       new AdminOfferController(catalogService, guards),
     ],
     catalogService,

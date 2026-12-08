@@ -31,7 +31,8 @@ export function OfferPage(): JSX.Element {
     skip: !isSignedIn,
     pollingInterval: RESERVATIONS_POLL_MS,
     skipPollingIfUnfocused: true,
-    selectFromResult: ({ data, isFetching }) => {
+    // primitives only, and no isFetching: a poll every 5 s must not re-render the page
+    selectFromResult: ({ data }) => {
       const row = data?.items.find(
         (reservation) => reservation.offerId === id && reservation.status === 'active',
       );
@@ -39,7 +40,6 @@ export function OfferPage(): JSX.Element {
         reservationId: row?.id ?? null,
         qty: row?.qty ?? 0,
         expiresAt: row?.expiresAt ?? FAR_PAST,
-        isFetching,
       };
     },
   });

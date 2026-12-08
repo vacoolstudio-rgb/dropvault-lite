@@ -24,24 +24,29 @@ export const requestFailure = (
   message,
 });
 
-export function toRequestFailure(
-  error: FetchBaseQueryError | SerializedError | undefined,
-): RequestFailure {
-  if (error === undefined) return requestFailure(0, 'INTERNAL', 'Unknown error');
-  if ('status' in error) {
-    if (error.status === 'CUSTOM_ERROR') {
-      const parsed = requestFailureSchemaGuard(error.data);
-      if (parsed !== undefined) return parsed;
-    }
-    const parsed = apiErrorSchema.safeParse(error.data);
-    const status = typeof error.status === 'number' ? error.status : 0;
-    if (parsed.success)
-      return requestFailure(status, parsed.data.error.code, parsed.data.error.message);
-    if (error.status === 'FETCH_ERROR' || error.status === 'TIMEOUT_ERROR') {
-      return requestFailure(0, 'NETWORK', 'Network error');
-    }
-    return requestFailure(status, 'INTERNAL', `Request failed (${String(error.status)})`);
+const fromFetchError = (error: FetchBaseQueryError): RequestFailure => {
+  if (error.status === 'CUSTOM_ERROR') {
+    const parsed = requestFailureSchemaGuard(error.data);
+    if (parsed !== undefined) return parsed;
   }
+  const canonical = apiErrorSchema.safeParse(error.data);
+  const status = typeof error.status === 'number' ? error.status : 0;
+  if (canonical.success)
+    return requestFailure(status, canonical.data.error.code, canonical.data.error.message);
+  if (error.status === 'FETCH_ERROR' || error.status === 'TIMEOUT_ERROR')
+    return requestFailure(0, 'NETWORK', 'Network error');
+  // an HTML error page from the proxy: the status is what matters, not the parse failure
+  const effective = error.status === 'PARSING_ERROR' ? error.originalStatus : status;
+  return effective >= 500
+    ? requestFailure(effective, 'SERVICE_UNAVAILABLE', 'The service is temporarily unavailable')
+    : requestFailure(effective, 'INTERNAL', `Request failed (${String(effective)})`);
+};
+
+export function toRequestFailure(
+  error: FetchBaseQueryError | SerializedError | null | undefined,
+): RequestFailure {
+  if (error === undefined || error === null) return requestFailure(0, 'INTERNAL', 'Unknown error');
+  if ('status' in error) return fromFetchError(error);
   return requestFailure(0, 'INTERNAL', error.message ?? 'Unknown error');
 }
 

@@ -37,6 +37,12 @@ import { createSecretMasker, databasePasswordOf } from './shared/http/secret-mas
 import { PinoLogger } from './shared/logging/pino.logger.js';
 
 const READY_TIMEOUT_MS = 1000;
+const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'] as const;
+type LogLevel = (typeof LEVELS)[number];
+
+// Polling routes log at warn, but never below the configured level (silent in tests stays silent).
+const quietRouteLevel = (configured: LogLevel): LogLevel =>
+  LEVELS.indexOf(configured) > LEVELS.indexOf('warn') ? configured : 'warn';
 
 async function isDatabaseAnswering(prisma: PrismaClient, timeoutMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -147,9 +153,11 @@ export class AppModule {
     // module receives as a dependency; inventory needs only identity and exports the fulfilment
     // port; checkout receives that port, so it comes after inventory and never the other way
     // round. Catalog only reads over the same tables (plus admin creates), so it goes last.
+    const quietLogLevel = quietRouteLevel(config.get('LOG_LEVEL'));
     const moduleLogger = (name: string): PinoLogger =>
       new PinoLogger(app.log.child({ module: name }));
     const identity = createIdentityModule({ prisma, config, clock, logger: moduleLogger('auth') });
+    const routeOptions = { quietLogLevel };
     const inventory = createInventoryModule({
       prisma,
       clock,
@@ -158,6 +166,7 @@ export class AppModule {
       guards: identity.guards,
       log: app.log,
       logger: moduleLogger('reservation'),
+      ...routeOptions,
     });
     const checkout = createCheckoutModule({
       prisma,
@@ -172,6 +181,7 @@ export class AppModule {
       webhookUrl: `http://127.0.0.1:${config.get('PORT')}/api/webhooks/payment`,
       webhookTransport:
         webhookTransport === undefined ? httpWebhookTransport() : webhookTransport(app),
+      ...routeOptions,
     });
     const catalog = createCatalogModule({
       prisma,
@@ -179,6 +189,7 @@ export class AppModule {
       ids,
       guards: identity.guards,
       logger: moduleLogger('admin'),
+      ...routeOptions,
     });
     for (const module of [identity, inventory, checkout, catalog]) {
       for (const controller of module.controllers) controller.register(app);
