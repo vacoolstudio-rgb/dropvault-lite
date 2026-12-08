@@ -61,7 +61,7 @@ apps/api/src/
     db/                prisma.client.ts, transaction-runner.ts, pg-error.ts (infrastructure and wiring only)
     ids/               random-id.generator.ts, sequential-id.generator.ts
     http/              app.types.ts, http-error.ts, error-status.ts, error-handler.ts, unwrap.ts,
-                       zod-dto.ts, session.ts, cache-policy.ts, secret-mask.ts, route-log-level.ts
+                       zod-dto.ts, session.ts, cache-policy.ts, secret-mask.ts, route-log-level.ts, openapi.ts
     cache/             in-memory-ttl.cache.ts (TtlCache implementation on the Clock)
     logging/           pino.logger.ts, null.logger.ts (Logger implementations)
     security/          password-hash.ts

@@ -33,6 +33,7 @@ import type { PrismaClient } from './shared/db/prisma.client.js';
 import type { App } from './shared/http/app.types.js';
 import { registerCachePolicy } from './shared/http/cache-policy.js';
 import { registerErrorHandling } from './shared/http/error-handler.js';
+import { registerOpenApi } from './shared/http/openapi.js';
 import { createSecretMasker, databasePasswordOf } from './shared/http/secret-mask.js';
 import { PinoLogger } from './shared/logging/pino.logger.js';
 
@@ -114,6 +115,8 @@ export class AppModule {
     await app.register(fastifyRateLimit, { global: false, hook: 'preValidation' });
     registerErrorHandling(app, mask);
     registerCachePolicy(app);
+    // collects every route below into /docs/json; registered before the first route on purpose
+    await registerOpenApi(app);
 
     app.addHook('onRequest', (request, reply, done) => {
       void reply.header(SERVER_TIME_HEADER, clock.now().toISOString());

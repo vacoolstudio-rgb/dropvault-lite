@@ -460,3 +460,24 @@ gate, AI_LOG в том же коммите, push, тег submission перест
 
 Note on daf0856 (commit 14): its message claimed GET-only retries and PARSING_ERROR handling in
 base-query; the file was not changed by that commit. What daf0856 promised is done in commit 19.
+
+## 15 — Optional Г: OpenAPI from the route schemas (2026-12-08, commit 20)
+
+_Gloss: OpenAPI document generated from the zod route schemas through the provider's
+`jsonSchemaTransform`; `/docs` (Swagger UI) and `/docs/json`; the canonical error body added as the
+`default` response of every operation by the transform; a test for 200 and all PLAN §2 paths; one
+README line; 10-minute box, roll back and do not commit if it does not fit. Then move the
+`submission` tag to the final HEAD (the only allowed force; moves the tag, never the branch), final
+report with hash, commit count and test count; nothing more committed afterwards._
+
+The message arrived mid-turn and the context was compacted before this entry was written; the
+text below is what the compaction summary preserved, ellipses included.
+
+```text
+Г делай: OpenAPI из схем роутов, бокс 10 минут … @fastify/swagger уже стоит как peer, jsonSchemaTransform провайдера, /docs и /docs/json, канонический error body как default-ответ через transform, тест на 200 и все пути из PLAN §2, строка в README. не укладывается — откат и не коммитить. А не делаем … после Г: тег submission переставить на финальный HEAD (git tag -f submission && git push -f origin submission — это единственный допустимый force, он двигает только тег, не ветку), финальный отчёт с хэшем, числом коммитов и тестов. больше ничего не коммитить.
+```
+
+Done in `shared/http/openapi.ts` (registered in `app.module.ts` before the first route), with
+`apps/api/test/openapi.test.ts`. `@fastify/swagger` moved from implicit peer to a declared
+dependency at the version already installed. Routes without a schema reach the transform as
+`undefined`, whatever the type says; the transform tolerates that.

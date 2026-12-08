@@ -14,7 +14,7 @@ docker compose up --build
 
 Then open http://localhost:8080. The api container migrates, seeds (2 players, 2 games, 40 offers,
 one opening 2 minutes after start) and serves on :3000; nginx serves the SPA and proxies `/api`.
-`GET /api/health` is liveness (process up), `GET /api/ready` is readiness (database answers) and the probe compose waits on.
+`GET /api/health` is liveness (process up), `GET /api/ready` is readiness (database answers) and the probe compose waits on. http://localhost:3000/docs is Swagger UI (loaded from jsDelivr) over `/docs/json`, the OpenAPI 3.1 document generated from the route zod schemas; every operation lists the canonical error body as its `default` response.
 `docker compose logs -f api` shows one `event` line per step (`reservation.created`, `payment.created`,
 `webhook.applied` with `duplicate: true` on a repeat, `security.rejected`). A restart with the saved
 volume does not reseed; for a fresh demo run `docker compose down -v && docker compose up --build`.
