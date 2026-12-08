@@ -6,6 +6,7 @@ import {
 } from '@dropvault/contracts';
 import { fastifyCookie } from '@fastify/cookie';
 import { fastifyEtag } from '@fastify/etag';
+import { fastifyRateLimit } from '@fastify/rate-limit';
 import { fastify } from 'fastify';
 import {
   serializerCompiler,
@@ -95,6 +96,8 @@ export class AppModule {
     await app.register(fastifyCookie, { secret: config.get('SESSION_SECRET') });
     // weak ETag over the body; the catalogue revalidates with If-None-Match -> 304
     await app.register(fastifyEtag, { weak: true });
+    // Only the login route opts in (see identity); runs after body parsing so the username can key it.
+    await app.register(fastifyRateLimit, { global: false, hook: 'preValidation' });
     registerErrorHandling(app, mask);
     registerCachePolicy(app);
 

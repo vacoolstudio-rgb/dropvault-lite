@@ -1,1 +1,1 @@
-export { AuthController } from './controllers/auth.controller.js';
+export { AuthController, type LoginRateLimit } from './controllers/auth.controller.js';

@@ -8,7 +8,7 @@ import { createSessionGuards, type SessionGuards } from '../../shared/http/sessi
 
 import { AuthService } from './application/index.js';
 import { PrismaPlayerRepository } from './infrastructure/index.js';
-import { AuthController } from './presentation/index.js';
+import { AuthController, type LoginRateLimit } from './presentation/index.js';
 
 export interface IdentityModule {
   readonly controllers: readonly Controller[];
@@ -43,5 +43,14 @@ export function createIdentityModule({
     maxAgeSeconds: config.get('SESSION_TTL_HOURS') * 3600,
     secure: config.get('COOKIE_SECURE'),
   };
-  return { controllers: [new AuthController(authService, guards, cookie)], guards, authService };
+  const loginLimit: LoginRateLimit = {
+    enabled: config.get('NODE_ENV') !== 'test',
+    max: 10,
+    windowMs: 60_000,
+  };
+  return {
+    controllers: [new AuthController(authService, guards, cookie, loginLimit)],
+    guards,
+    authService,
+  };
 }

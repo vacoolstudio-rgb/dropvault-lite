@@ -49,7 +49,7 @@ const CLIENT_ERRORS: Readonly<Record<number, { code: ErrorCode; message: string 
   404: { code: 'NOT_FOUND', message: 'Not found' },
   413: { code: 'VALIDATION_ERROR', message: 'Payload too large' },
   415: { code: 'VALIDATION_ERROR', message: 'Unsupported media type' },
-  429: { code: 'VALIDATION_ERROR', message: 'Too many requests' },
+  429: { code: 'TOO_MANY_REQUESTS', message: 'Too many requests, try again later' },
 };
 
 // Every error leaves through here with the canonical body (docs/PLAN.md §2).
